@@ -125,6 +125,8 @@
   .stat .v { font: 700 32px/1 var(--cond); color: var(--navy); }
   .stat .k { font-size: 12.5px; color: var(--ink-2); margin-top: 4px; }
   .line { margin: 5px 0; font-size: 14px; }
+  .sheet-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin-top: 8px; }
+  @media (max-width: 800px) { .sheet-grid { grid-template-columns: 1fr; } }
 
   .edit-area input { width: 100%; font-size: 13.5px; padding: 6px 8px; margin: 2px 0 6px; }
   .edit-area .elbl { font-size: 12.5px; color: var(--ink-2); margin-top: 6px; }
@@ -180,7 +182,7 @@
     <button class="tab" data-tab="compare">Compare two</button>
     <button class="tab" data-tab="dive">Deep dive</button>
     <button class="tab" data-tab="changes">Changes</button>
-    <button class="tab" data-tab="saved">Saved &amp; backup</button>
+    <button class="tab" data-tab="saved">Sheets &amp; backup</button>
   </nav>
 
   <!-- BOARD -->
@@ -255,7 +257,37 @@
 
   <!-- SAVED -->
   <section class="panel tabpane hidden" id="tab-saved">
-    <h2>Saved snapshots</h2>
+    <h2>Google Sheets</h2>
+    <p class="hint">Copy the board into a Google Sheet to keep notes, share with other raters, or fix anything that was read wrong.
+      Bring it back by pasting from the sheet or uploading a CSV (in Sheets: File, Download, Comma-separated values).</p>
+    <div class="sheet-grid">
+      <div>
+        <h3 style="margin-top:4px">Send to a sheet</h3>
+        <div class="line"><b>Board</b> <span class="muted" id="sheetBoardInfo"></span></div>
+        <div class="row" style="margin:6px 0 14px">
+          <button class="small" data-sheet="board-copy">Copy for Google Sheets</button>
+          <button class="small secondary" data-sheet="board-csv">Download CSV</button>
+        </div>
+        <div class="line"><b>FloWrestling results</b> <span class="muted" id="sheetMatchInfo"></span></div>
+        <div class="row" style="margin-top:6px">
+          <button class="small" data-sheet="matches-copy">Copy for Google Sheets</button>
+          <button class="small secondary" data-sheet="matches-csv">Download CSV</button>
+        </div>
+        <p class="hint" style="margin-top:12px">After copying, click cell A1 in an empty sheet tab and paste. Keep the header row as is so the app can read it back.</p>
+      </div>
+      <div>
+        <h3 style="margin-top:4px">Bring a sheet back in</h3>
+        <textarea id="sheetPaste" style="min-height:110px" placeholder="Select all cells in the sheet tab (Ctrl+A), copy, and paste here"></textarea>
+        <div class="row" style="margin-top:10px; align-items:center">
+          <button class="small" id="sheetImportBtn">Load from paste</button>
+          <button class="small secondary" id="sheetUploadBtn" type="button">Upload CSV</button>
+          <input type="file" id="sheetFile" accept=".csv,.tsv,text/csv" class="hidden">
+          <span class="status" id="sheetMsg"></span>
+        </div>
+      </div>
+    </div>
+
+    <h2 style="margin-top:28px">Saved snapshots</h2>
     <p class="hint">Snapshots are stored only in this browser. Browsers can clear storage, so export a backup now and then.</p>
     <div id="savedWrap"></div>
     <div class="row" style="margin-top:14px">
@@ -775,6 +807,119 @@ function commonOpponents(a, b) {
   return out;
 }
 function fmtMatch(x) { return `${x.result} ${x.winType}${x.score ? " " + x.score : ""}`; }
+
+// ================================================= Google Sheets round trip
+const BOARD_COLS = ["Weight", "Rank", "Wrestler", "Team", "Conference", "Conf rank", "Previous rank", "Nationals",
+  "Wins over ranked", "Common-opp wins", "Losses", "Tournaments", "Records", "Stated rank", "Comment", "Points"];
+const MATCH_COLS = ["Wrestler", "Event", "Date", "Result", "Opponent", "Opp team", "Win type", "Score", "Round", "Weight"];
+
+function boardToRows(board, weight) {
+  return board.map(w => [
+    weight, w.boardRank, w.name, w.team,
+    w.sources.map(x => x.name).join("; "), w.sources.map(x => x.rank).join("; "),
+    w.previousRank || "", fmtNatEdit(w.nationals).replace(/, /g, "; "),
+    fmtOppsEdit(w.h2hWins).replace(/, /g, "; "), fmtOppsEdit(w.commonWins).replace(/, /g, "; "),
+    w.losses.join("; "), w.tournaments.join("; "), w.records.join("; "),
+    w.statedRank ?? "", w.comment, w.points,
+  ]);
+}
+
+function matchesToRows(board, profiles) {
+  const rows = [];
+  for (const w of board) {
+    const p = profiles[normName(w.name)];
+    if (!p) continue;
+    for (const m of p.parsed.matches) rows.push([w.name, m.event, m.date, m.result, m.opponent, m.oppTeam, m.winType, m.score, m.round, m.weight]);
+  }
+  return rows;
+}
+
+function cleanCell(v) { return String(v ?? "").replace(/[\t\r\n]+/g, " ").trim(); }
+function toTSV(header, rows) { return [header, ...rows].map(r => r.map(cleanCell).join("\t")).join("\n"); }
+function toCSV(header, rows) {
+  const q = v => { const t = String(v ?? ""); return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  return [header, ...rows].map(r => r.map(q).join(",")).join("\r\n");
+}
+
+// Reads TSV (pasted from Sheets) or CSV (downloaded from Sheets), quotes included.
+function parseDelimited(text) {
+  text = text.replace(/^﻿/, "");
+  const first = text.split(/\r?\n/, 1)[0];
+  const delim = first.includes("\t") ? "\t" : ",";
+  const rows = []; let row = [], cell = "", inQ = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inQ) {
+      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (c === '"') inQ = false;
+      else cell += c;
+    } else if (c === '"' && cell === "") inQ = true;
+    else if (c === delim) { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell); rows.push(row); row = []; cell = "";
+    } else cell += c;
+  }
+  if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter(r => r.some(x => String(x).trim() !== ""));
+}
+
+function sheetKind(rows) {
+  if (!rows.length) return null;
+  const h = rows[0].map(x => x.trim().toLowerCase());
+  if (h[0] === "weight" && h.includes("wrestler") && h.includes("rank")) return "board";
+  if (h[0] === "wrestler" && h.includes("win type") && h.includes("opponent")) return "matches";
+  return null;
+}
+
+function rowsToBoard(rows) {
+  const h = rows[0].map(x => x.trim().toLowerCase());
+  const col = name => h.indexOf(name.toLowerCase());
+  const get = (r, name) => { const i = col(name); return i < 0 ? "" : String(r[i] ?? "").trim(); };
+  const split = v => v.split(";").map(x => x.trim()).filter(Boolean);
+  const weight = get(rows[1] || [], "Weight");
+  const board = rows.slice(1).filter(r => get(r, "Wrestler")).map(r => {
+    const w = blankWrestler();
+    w.name = get(r, "Wrestler"); w.team = get(r, "Team");
+    w.order = parseInt(get(r, "Rank"), 10) || 0;
+    const confs = split(get(r, "Conference")), cranks = split(get(r, "Conf rank"));
+    w.sources = confs.map((n, i) => ({ name: n, rank: parseInt(cranks[i], 10) || null }));
+    w.previousRank = get(r, "Previous rank");
+    w.nationals = parseNatList(get(r, "Nationals"));
+    w.h2hWins = parseOppList(get(r, "Wins over ranked"));
+    w.commonWins = parseOppList(get(r, "Common-opp wins"));
+    w.losses = split(get(r, "Losses"));
+    w.tournaments = split(get(r, "Tournaments"));
+    w.records = split(get(r, "Records"));
+    const sr = parseInt(get(r, "Stated rank"), 10); w.statedRank = isNaN(sr) ? null : sr;
+    w.comment = get(r, "Comment");
+    w.points = parseFloat(get(r, "Points")) || 0;
+    return w;
+  });
+  board.sort((a, b) => (a.order || 999) - (b.order || 999));
+  board.forEach((w, i) => { if (!w.order) w.order = i + 1; w.boardRank = i + 1; w.id = i + "-" + w.name; });
+  return { weight, board };
+}
+
+function rowsToProfiles(rows) {
+  const h = rows[0].map(x => x.trim().toLowerCase());
+  const get = (r, name) => { const i = h.indexOf(name.toLowerCase()); return i < 0 ? "" : String(r[i] ?? "").trim(); };
+  const out = {};
+  for (const r of rows.slice(1)) {
+    const name = get(r, "Wrestler"); if (!name) continue;
+    const key = normName(name);
+    const p = out[key] ||= { name, pastedAt: Date.now(), parsed: { events: [], matches: [], unparsed: [] }, fromSheet: true };
+    const m = { result: get(r, "Result").toUpperCase().startsWith("W") ? "W" : "L", opponent: get(r, "Opponent"), oppTeam: get(r, "Opp team"),
+      winType: get(r, "Win type").toUpperCase(), score: get(r, "Score"), round: get(r, "Round"), weight: get(r, "Weight"),
+      event: get(r, "Event") || "(no event)", date: get(r, "Date") };
+    p.parsed.matches.push(m);
+    let ev = p.parsed.events.find(e => e.name === m.event && e.date === m.date);
+    if (!ev) { ev = { name: m.event, date: m.date, record: "0-0", w: 0, l: 0 }; p.parsed.events.push(ev); }
+    m.result === "W" ? ev.w++ : ev.l++;
+    ev.record = `${ev.w}-${ev.l}`;
+  }
+  return out;
+}
 // ---CORE-END---
 
 // ================================================================ UI
@@ -835,6 +980,7 @@ function renderAll() {
   renderWeightStrip(); updatePastePanel();
   PROFILES = loadStore().profiles;
   renderDiveSelector(); renderDive();
+  renderSheetInfo();
   renderBoard(); renderFlags(); renderPairs(); renderCompareSelectors(); renderCompare(); renderChanges(); renderSaved();
   $("boardMeta").textContent = "";
 }
@@ -1168,8 +1314,54 @@ $("weight").innerHTML = WEIGHTS.map(w => `<option value="${w}">${w}</option>`).j
 $("weight").addEventListener("change", e => { state.weight = e.target.value; persistWorking(); renderAll(); });
 $("snapLabel").addEventListener("input", e => { state.label = e.target.value; persistWorking(); });
 
+function download(filename, text, type) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = filename; a.click(); URL.revokeObjectURL(a.href);
+}
+function sheetMsg(t) { $("sheetMsg").textContent = t; }
+function renderSheetInfo() {
+  const n = matchesToRows(state.board, PROFILES).length;
+  $("sheetBoardInfo").textContent = state.board.length ? `${state.weight} lb, ${state.board.length} wrestlers` : "nothing loaded yet";
+  $("sheetMatchInfo").textContent = n ? `${n} matches for wrestlers on this board` : "none attached for this board";
+}
+document.body.addEventListener("click", async e => {
+  const b = e.target.closest("[data-sheet]"); if (!b) return;
+  const [what, how] = b.dataset.sheet.split("-");
+  const header = what === "board" ? BOARD_COLS : MATCH_COLS;
+  const rows = what === "board" ? boardToRows(state.board, state.weight) : matchesToRows(state.board, PROFILES);
+  if (!rows.length) { sheetMsg(what === "board" ? "Load a board first." : "No FloWrestling results attached for this board yet."); return; }
+  const stamp = new Date().toISOString().slice(0, 10);
+  if (how === "csv") { download(`${what === "board" ? "board" : "flo-results"}-${state.weight}-${stamp}.csv`, toCSV(header, rows), "text/csv"); sheetMsg("CSV downloaded."); return; }
+  try { await navigator.clipboard.writeText(toTSV(header, rows)); sheetMsg(`Copied ${rows.length} rows. Paste into cell A1 of a sheet.`); }
+  catch { download(`${what}-${state.weight}-${stamp}.tsv`, toTSV(header, rows), "text/tab-separated-values"); sheetMsg("Clipboard is blocked here, so the data was downloaded as a file instead."); }
+});
+function importSheetText(text) {
+  const rows = parseDelimited(text);
+  const kind = sheetKind(rows);
+  if (kind === "board") {
+    const { weight, board } = rowsToBoard(rows);
+    if (!board.length) return sheetMsg("The sheet has a header row but no wrestlers.");
+    state.board = board; state.editing = null;
+    if (WEIGHTS.includes(String(weight))) { state.weight = String(weight); $("weight").value = state.weight; }
+    persistWorking(); renderAll();
+    return sheetMsg(`Loaded ${board.length} wrestlers at ${state.weight} lb from the sheet.`);
+  }
+  if (kind === "matches") {
+    const profiles = rowsToProfiles(rows);
+    const s = loadStore(); Object.assign(s.profiles, profiles); saveStore(s); renderAll();
+    const n = Object.values(profiles).reduce((a, p) => a + p.parsed.matches.length, 0);
+    return sheetMsg(`Loaded ${n} matches for ${Object.keys(profiles).length} wrestlers.`);
+  }
+  sheetMsg("That doesn't look like a sheet from this app. The first row should be the header row, starting with Weight or Wrestler.");
+}
+$("sheetImportBtn").addEventListener("click", () => { importSheetText($("sheetPaste").value); $("sheetPaste").value = ""; });
+$("sheetUploadBtn").addEventListener("click", () => $("sheetFile").click());
+$("sheetFile").addEventListener("change", async e => { const f = e.target.files[0]; if (f) importSheetText(await f.text()); e.target.value = ""; });
+
 $("parseBtn").addEventListener("click", () => {
   const txt = $("paste").value;
+  if (sheetKind(parseDelimited(txt)) ) { importSheetText(txt); alertMsg($("sheetMsg").textContent); pasting = false; $("paste").value = ""; updatePastePanel(); return; }
   if (!txt.trim()) { alertMsg("Paste the board into the box first."); return; }
   const b = parseBoard(txt);
   if (!b.length) { alertMsg("No wrestlers found. Make sure the copied text includes the Rank column (1st, 2nd, 3rd)."); return; }

@@ -1,11 +1,11 @@
 # NAIA Rankings Helper
- 
+
 Paste the NAIA wrestling rankings board and get each wrestler's resume broken out: nationals history, ranked wins, common-opponent wins and losses, plus flags where the board conflicts with head-to-head results.
- 
+
 Unofficial; not affiliated with or endorsed by the NAIA.
- 
+
 ## How to use
- 
+
 1. On the rankings page, select the table from the **Order** header to the last **Points:** line and copy it.
 2. Open the app, pick the weight class, paste, and click **Parse board**.
 3. Check the tabs:
@@ -15,24 +15,24 @@ Unofficial; not affiliated with or endorsed by the NAIA.
    - **Compare two**: any two wrestlers side by side.
    - **Deep dive**: paste a wrestler's FloWrestling results to get his full record, bonus-point rate, event finishes and results against everyone on the board, and to check the rater's comment against actual matches. Attached results also feed head-to-head flags and add common opponents to **Compare two**.
    - **Changes**: what moved since a saved snapshot.
+   - **Sheets & backup**: copy the board or the attached FloWrestling results into a Google Sheet (or download a CSV), edit there, and load it back by pasting from the sheet or uploading the CSV. Changing the Rank column in the sheet reorders the board when it comes back in.
 4. Click **Save snapshot** after each rating so next week's paste can be compared against it.
- 
+
 ## Ranking criteria (in priority order)
- 
+
 1. Head-to-head result
 2. Primary: past nationals (champion > placement > blood round > qualifier), wins over ranked NAIA wrestlers, common-opponent wins over ranked wrestlers
 3. Secondary: quality tournament finishes, losses
 4. If resumes are still similar, the past qualifier or placer goes over
- 
+
 The tool suggests and flags. The rater makes the call.
- 
+
 ## Privacy
- 
+
 Everything runs in the browser. Pasted boards and snapshots are stored only in that browser's local storage and are never sent anywhere. Use **Export backup** occasionally, since browsers can clear storage.
- 
+
 Don't commit real pasted boards to this repo; the sample data in the app uses made-up names.
- 
+
 ## Deploying
- 
+
 It's a single `index.html` with no build step. On GitHub: Settings → Pages → deploy from the `main` branch, root folder.
- 
