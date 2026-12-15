@@ -1,0 +1,36 @@
+# NAIA Rankings Helper
+
+Paste the NAIA wrestling rankings board and get each wrestler's resume broken out: nationals history, ranked wins, common-opponent wins and losses, plus flags where the board conflicts with head-to-head results.
+
+Unofficial; not affiliated with or endorsed by the NAIA.
+
+## How to use
+
+1. On the rankings page, select the table from the **Order** header to the last **Points:** line and copy it.
+2. Open the app, pick the weight class, paste, and click **Parse board**.
+3. Check the tabs:
+   - **Board**: everything extracted from the raters' comments. Use ▲▼ to try a different order, or ✎ to fix anything the parser read wrong.
+   - **Flags**: head-to-head results that contradict the current order.
+   - **Pair check**: each wrestler against the one directly below him.
+   - **Compare two**: any two wrestlers side by side.
+   - **Changes**: what moved since a saved snapshot.
+4. Click **Save snapshot** after each rating so next week's paste can be compared against it.
+
+## Ranking criteria (in priority order)
+
+1. Head-to-head result
+2. Primary: past nationals (champion > placement > blood round > qualifier), wins over ranked NAIA wrestlers, common-opponent wins over ranked wrestlers
+3. Secondary: quality tournament finishes, losses
+4. If resumes are still similar, the past qualifier or placer goes over
+
+The tool suggests and flags. The rater makes the call.
+
+## Privacy
+
+Everything runs in the browser. Pasted boards and snapshots are stored only in that browser's local storage and are never sent anywhere. Use **Export backup** occasionally, since browsers can clear storage.
+
+Don't commit real pasted boards to this repo; the sample data in the app uses made-up names.
+
+## Deploying
+
+It's a single `index.html` with no build step. On GitHub: Settings → Pages → deploy from the `main` branch, root folder.

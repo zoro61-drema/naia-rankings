@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NAIA Rankings Helper</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #fff; --ink: #1c2330; --muted: #5d6675; --line: #e1e4ea;
+    --accent: #1f3a8a; --accent-soft: #e8edfb; --good: #1d7a46; --good-soft: #e5f4ec;
+    --warn: #a15c00; --warn-soft: #fdf1df; --bad: #b42318; --bad-soft: #fdecea;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+  header { background: var(--accent); color: #fff; padding: 14px 24px; display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 20px; font-weight: 650; }
+  header span { opacity: .8; font-size: 13px; }
+  main { max-width: 1280px; margin: 0 auto; padding: 20px 24px 60px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; }
+  h2 { font-size: 16px; margin: 0 0 10px; }
+  h3 { font-size: 14px; margin: 14px 0 6px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; }
+  label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+  select, input[type=text] { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  textarea { width: 100%; min-height: 150px; font: 13px/1.4 ui-monospace, Consolas, monospace; padding: 10px; border: 1px solid var(--line); border-radius: 8px; resize: vertical; }
+  button { font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+  button.secondary { background: #fff; color: var(--accent); }
+  button.small { padding: 2px 8px; font-size: 12px; }
+  button.ghost { border-color: transparent; background: transparent; color: var(--muted); padding: 2px 6px; }
+  button.ghost:hover { color: var(--accent); }
+  button:disabled { opacity: .4; cursor: default; }
+  .hint { color: var(--muted); font-size: 13px; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
+  .tab { background: none; color: var(--muted); border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 14px; }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+  .tab .count { background: var(--bad-soft); color: var(--bad); border-radius: 10px; padding: 0 7px; font-size: 12px; margin-left: 4px; }
+  .hidden { display: none !important; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 2px solid var(--line); white-space: nowrap; }
+  td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr.flagged td { background: #fffaf3; }
+  .rank { font-weight: 700; font-size: 16px; white-space: nowrap; }
+  .name { font-weight: 600; }
+  .team { color: var(--muted); font-size: 12.5px; }
+  .chip { display: inline-block; padding: 1px 7px; margin: 1px 3px 1px 0; border-radius: 10px; font-size: 12px; background: var(--accent-soft); color: var(--accent); white-space: nowrap; }
+  .chip.good { background: var(--good-soft); color: var(--good); }
+  .chip.bad { background: var(--bad-soft); color: var(--bad); }
+  .chip.warn { background: var(--warn-soft); color: var(--warn); }
+  .chip.gold { background: #fff4cc; color: #7a5a00; }
+  .none { color: #b0b6c0; }
+  .comment { font-size: 12px; color: var(--muted); margin-top: 4px; max-width: 420px; }
+  .flag { padding: 8px 12px; border-radius: 8px; margin: 6px 0; font-size: 14px; }
+  .flag.bad { background: var(--bad-soft); color: var(--bad); }
+  .flag.warn { background: var(--warn-soft); color: var(--warn); }
+  .flag.info { background: var(--accent-soft); color: var(--accent); }
+  .pair { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
+  .pair.disagree { border-color: #f3b4ac; background: #fff8f7; }
+  .pair .verdict { font-weight: 600; }
+  .pair ul { margin: 6px 0 0 18px; padding: 0; font-size: 13px; color: var(--muted); }
+  .side { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .side .card { margin: 0; }
+  .crit { display: grid; grid-template-columns: 180px 1fr 1fr; border-top: 1px solid var(--line); }
+  .crit > div { padding: 7px 8px; font-size: 13.5px; }
+  .crit .lbl { color: var(--muted); font-size: 12.5px; }
+  .crit .win { background: var(--good-soft); }
+  .edit-area input { width: 100%; font-size: 12.5px; padding: 4px 6px; margin: 2px 0; }
+  .edit-area .elbl { font-size: 11px; color: var(--muted); margin-top: 4px; }
+  footer { text-align: center; color: var(--muted); font-size: 12px; margin-top: 30px; }
+  @media (max-width: 800px) { .side { grid-template-columns: 1fr; } .crit { grid-template-columns: 110px 1fr 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>NAIA Rankings Helper</h1>
+  <span>Unofficial tool for raters. Everything runs and stays in this browser.</span>
+</header>
+
+<main>
+  <!-- INPUT -->
+  <section class="card" id="inputCard">
+    <h2>1. Paste the rankings board</h2>
+    <p class="hint">On the rankings page, select the whole table (from the "Order" header to the last "Points:" line), copy it, and paste it here.</p>
+    <div class="row" style="margin-bottom:10px">
+      <label>Weight class
+        <select id="weight"></select>
+      </label>
+      <label>Snapshot label
+        <input type="text" id="snapLabel" placeholder="e.g. Rating #3">
+      </label>
+    </div>
+    <textarea id="paste" placeholder="Order&#10;Rank&#10;Wrestler&#10;Team&#10;..."></textarea>
+    <div class="row" style="margin-top:10px">
+      <button id="parseBtn">Parse board</button>
+      <button class="secondary" id="sampleBtn">Load sample (made-up names)</button>
+      <span class="hint" id="parseMsg"></span>
+    </div>
+  </section>
+
+  <nav class="tabs" id="tabs">
+    <button class="tab active" data-tab="board">Board</button>
+    <button class="tab" data-tab="flags">Flags <span class="count hidden" id="flagCount"></span></button>
+    <button class="tab" data-tab="pairs">Pair check</button>
+    <button class="tab" data-tab="compare">Compare two</button>
+    <button class="tab" data-tab="changes">Changes</button>
+    <button class="tab" data-tab="saved">Saved &amp; backup</button>
+  </nav>
+
+  <!-- BOARD -->
+  <section class="card tabpane" id="tab-board">
+    <div class="row" style="justify-content:space-between; margin-bottom:8px">
+      <h2 style="margin:0">Board <span class="hint" id="boardMeta"></span></h2>
+      <div class="row">
+        <button class="secondary small" id="toggleComments">Show comments</button>
+        <button class="small" id="saveSnapBtn">Save snapshot</button>
+      </div>
+    </div>
+    <p class="hint">Use ▲▼ to try a different order; flags and pair checks update instantly. Click ✎ to fix anything the parser read wrong.</p>
+    <div id="boardWrap"><p class="hint">Nothing parsed yet.</p></div>
+  </section>
+
+  <!-- FLAGS -->
+  <section class="card tabpane hidden" id="tab-flags">
+    <h2>Flags</h2>
+    <p class="hint">Head-to-head results that contradict the current order, plus big gaps between a rater's stated rank and the board.</p>
+    <div id="flagsWrap"></div>
+  </section>
+
+  <!-- PAIRS -->
+  <section class="card tabpane hidden" id="tab-pairs">
+    <h2>Pair check</h2>
+    <p class="hint">Each wrestler vs. the one directly below him, using the criteria in priority order:
+      <b>1)</b> head-to-head &nbsp; <b>2)</b> past nationals, wins over ranked NAIA, common-opponent wins over ranked &nbsp;
+      <b>3)</b> quality tournament finishes, losses &nbsp; <b>4)</b> if still close, the past qualifier/placer goes over.</p>
+    <div id="pairsWrap"></div>
+  </section>
+
+  <!-- COMPARE -->
+  <section class="card tabpane hidden" id="tab-compare">
+    <h2>Compare any two</h2>
+    <div class="row" style="margin-bottom:12px">
+      <label>Wrestler A <select id="cmpA"></select></label>
+      <label>Wrestler B <select id="cmpB"></select></label>
+    </div>
+    <div id="compareWrap"></div>
+  </section>
+
+  <!-- CHANGES -->
+  <section class="card tabpane hidden" id="tab-changes">
+    <h2>Changes since a saved snapshot</h2>
+    <div class="row" style="margin-bottom:12px">
+      <label>Compare current board to <select id="changesBase"></select></label>
+    </div>
+    <div id="changesWrap"></div>
+  </section>
+
+  <!-- SAVED -->
+  <section class="card tabpane hidden" id="tab-saved">
+    <h2>Saved snapshots</h2>
+    <p class="hint">Snapshots are stored only in this browser. Browsers can clear storage, so export a backup now and then.</p>
+    <div id="savedWrap"></div>
+    <div class="row" style="margin-top:14px">
+      <button class="secondary" id="exportBtn">Export backup (.json)</button>
+      <label style="flex-direction:row; align-items:center; gap:8px">
+        <button class="secondary" id="importBtn" type="button">Import backup</button>
+        <input type="file" id="importFile" accept=".json,application/json" class="hidden">
+      </label>
+    </div>
+  </section>
+
+  <footer>Not affiliated with or endorsed by the NAIA. Parsed results can be wrong, so always check against View Matches.</footer>
+</main>
+
+<script>
+// ---CORE-START---  (parser + analysis; no DOM access, so it can be tested in Node)
+const ORDINAL = /^\d+(st|nd|rd|th)$/i;
+const SOURCE = /^(.*Ranking)\s*-\s*(\d+)$/i;
+
+function parseBoard(text) {
+  const lines = text.replace(/\r/g, "").split("\n").map(l => l.replace(/ /g, " ").trim());
+  const out = [];
+  let i = 0;
+  while (i < lines.length) {
+    if (ORDINAL.test(lines[i]) && i + 3 < lines.length) {
+      let j = i - 1;
+      while (j >= 0 && !lines[j]) j--;
+      const order = j >= 0 && /^\d+$/.test(lines[j]) ? parseInt(lines[j], 10) : out.length + 1;
+      const w = blankWrestler();
+      w.order = order;
+      w.name = lines[i + 1];
+      w.team = lines[i + 2];
+      w.leagues = lines[i + 3];
+      let k = i + 4;
+      if (k < lines.length && lines[k].toLowerCase() === "view matches") k++;
+      const comment = [];
+      while (k < lines.length && !/^Points:/i.test(lines[k]) && !(ORDINAL.test(lines[k]) && k > i + 5)) {
+        const ln = lines[k];
+        const m = ln.match(SOURCE);
+        if (m) w.sources.push({ name: m[1], rank: parseInt(m[2], 10) });
+        else if (/^Comments:/i.test(ln)) comment.push(ln.replace(/^Comments:\s*/i, ""));
+        else if (comment.length && ln) comment.push(ln);
+        else if (/^\d+$/.test(ln)) w.previousRank = ln;
+        k++;
+      }
+      if (k < lines.length && /^Points:/i.test(lines[k])) {
+        w.points = parseFloat(lines[k].split(":")[1]) || 0;
+      } else {
+        k--; // next ordinal belongs to the next wrestler
+      }
+      w.comment = comment.join(" ");
+      Object.assign(w, extractEvidence(w.comment));
+      out.push(w);
+      i = k;
+    }
+    i++;
+  }
+  out.sort((a, b) => a.order - b.order);
+  out.forEach((w, idx) => { w.boardRank = idx + 1; w.id = idx + "-" + w.name; });
+  return out;
+}
+
+function blankWrestler() {
+  return { id: "", order: 0, boardRank: 0, name: "", team: "", leagues: "", previousRank: "", sources: [],
+           comment: "", points: 0, statedRank: null, nationals: [], h2hWins: [], commonWins: [],
+           losses: [], records: [], tournaments: [] };
+}
+
+// "#12 Ramon (life)" -> {rank:12, name:"Ramon", school:"life"}
+const OPP = /#(\d+)\s+([A-Za-z][A-Za-z'\-]*(?:\s[A-Z][A-Za-z'\-]*)?)\s*(?:\(([^)]*)\))?/g;
+const STOP = String.raw`(?=\s*\/|\.\s|\.$|\bCOMMON\b|\blost\b|\bloss\b|\d{4}\b|$)`;
+
+function opponents(segment) {
+  const out = [];
+  for (const m of segment.matchAll(OPP)) out.push({ rank: parseInt(m[1], 10), name: m[2].trim(), school: (m[3] || "").trim() });
+  return out;
+}
+
+function ordinal(n) {
+  const s = ["th", "st", "nd", "rd"], v = n % 100;
+  return n + (s[(v - 20) % 10] || s[v] || s[0]);
+}
+
+function natEntry(year, tier, place) {
+  const label = tier === "champion" ? "Champion"
+    : tier === "placer" ? (place ? ordinal(place) : "AA")
+    : tier === "blood round" ? "Blood round" : "NQ";
+  return { year: String(year), tier, place: place || null, label };
+}
+
+function extractNationals(c) {
+  const pats = [
+    [/(\d{4})\s+NAIA\s+National\s+Champ(?:ion)?/gi, m => natEntry(m[1], "champion", 1)],
+    [/(\d{4})\s+(?:NAIA\s+)?(?:national\s+)?runner[- ]?up/gi, m => natEntry(m[1], "placer", 2)],
+    [/(\d+)(?:st|nd|rd|th)\s+(?:at\s+)?(\d{4})\s+NAIA/gi, m => natEntry(m[2], "placer", +m[1])],
+    [/(\d{4})\s+NAIA\s+(?:AA|All[- ]American)\s*(\d+)(?:st|nd|rd|th)?/gi, m => natEntry(m[1], "placer", +m[2])],
+    [/(\d{4})\s+NAIA\s+(\d+)(?:st|nd|rd|th)\b/gi, m => natEntry(m[1], "placer", +m[2])],
+    [/(\d{4})\s+(?:NAIA\s+)?(?:AA|All[- ]American)\b(?!\s*\d)/gi, m => natEntry(m[1], "placer", null)],
+    [/(\d{4})\s+(?:NAIA\s+)?blood\s*round(?:er)?/gi, m => natEntry(m[1], "blood round", null)],
+    [/blood\s*round(?:er)?\s+(?:in\s+)?(\d{4})/gi, m => natEntry(m[1], "blood round", null)],
+    [/(\d{4})\s+(?:NAIA\s+)?(?:NQ|national\s+qualifier)/gi, m => natEntry(m[1], "qualifier", null)],
+    [/(?:NQ|national\s+qualifier)\s+(?:in\s+)?(\d{4})/gi, m => natEntry(m[1], "qualifier", null)],
+  ];
+  const byYear = new Map();
+  for (const [re, fn] of pats) {
+    for (const m of c.matchAll(re)) {
+      const e = fn(m);
+      const prev = byYear.get(e.year);
+      if (!prev || natScore(e) > natScore(prev)) byYear.set(e.year, e);
+    }
+  }
+  return [...byYear.values()].sort((a, b) => b.year - a.year);
+}
+
+function extractEvidence(c) {
+  const ev = { statedRank: null, nationals: [], h2hWins: [], commonWins: [], losses: [], records: [], tournaments: [] };
+  if (!c) return ev;
+  const r = c.match(/\branked\s*#(\d+)/i);
+  if (r) ev.statedRank = parseInt(r[1], 10);
+
+  for (const m of c.matchAll(new RegExp(String.raw`\bwins?\s+(?:vs\.?\s+|over\s+)(.*?)` + STOP, "gi"))) {
+    // skip "COMMON ... over" segments, which are caught below
+    const before = c.slice(Math.max(0, m.index - 12), m.index);
+    if (/common\s*(opp\w*)?\s*$/i.test(before)) continue;
+    ev.h2hWins.push(...opponents(m[1]));
+  }
+  for (const m of c.matchAll(new RegExp(String.raw`\bcommon\s+(?:opp(?:onent)?s?\s+)?(?:wins?\s+)?(?:over|vs\.?)\s+(.*?)` + STOP, "gi")))
+    ev.commonWins.push(...opponents(m[1]));
+
+  for (const m of c.matchAll(/\b(?:lost\s+to|loss\s+to|losses\s+to|L\s+to)\s+(?:#\d+\s+)?([^./,;]+)/gi))
+    ev.losses.push(m[1].trim());
+
+  for (const m of c.matchAll(/\b(\d{1,2}-\d{1,2})\b(\s+(?:last|this)\s+season)?/g))
+    ev.records.push(m[1] + (m[2] || ""));
+
+  ev.nationals = extractNationals(c);
+
+  for (const m of c.matchAll(/((?:[A-Z][\w.']*\s+){0,3}(?:Open|Invite|Invitational|Classic|Duals)\s+(?:Champ(?:ion)?|finalist|runner[- ]?up|\d(?:st|nd|rd|th)))/g))
+    ev.tournaments.push(m[1].trim());
+  for (const m of c.matchAll(/\b([A-Z]{2,6}(?:\s+(?:Conference|Conf\.?))?\s+Champ(?:ion)?)\b/g))
+    if (!/NAIA/.test(m[1])) ev.tournaments.push(m[1].trim());
+  ev.tournaments = [...new Set(ev.tournaments)];
+  return ev;
+}
+
+// ---- scoring helpers
+function natScore(e) {
+  if (!e) return 0;
+  if (e.tier === "champion") return 100;
+  if (e.tier === "placer") return e.place ? 90 - e.place : 82;
+  if (e.tier === "blood round") return 50;
+  if (e.tier === "qualifier") return 40;
+  return 0;
+}
+function bestNationals(w) { return Math.max(0, ...w.nationals.map(natScore)); }
+function bestNatLabel(w) {
+  if (!w.nationals.length) return "none";
+  const b = [...w.nationals].sort((x, y) => natScore(y) - natScore(x))[0];
+  return `${b.year} ${b.label}`;
+}
+
+function lastName(s) { const p = s.trim().toLowerCase().split(/\s+/); return p[p.length - 1]; }
+
+// find a board wrestler referred to by a comment ("Ramon", "Hampton", "J. Smith")
+function findOnBoard(board, ref, school) {
+  const ln = lastName(ref);
+  let hits = board.filter(w => lastName(w.name) === ln);
+  if (hits.length > 1 && school) {
+    const s = school.toLowerCase();
+    const narrowed = hits.filter(w => w.team.toLowerCase().includes(s) || s.includes(lastName(w.team)));
+    if (narrowed.length) hits = narrowed;
+  }
+  return hits.length === 1 ? hits[0] : null;
+}
+
+function beat(a, b) {
+  // did a beat b, according to either wrestler's comment?
+  if (a.h2hWins.some(o => findOnBoard([b], o.name, o.school))) return true;
+  if (b.losses.some(l => findOnBoard([a], l))) return true;
+  return false;
+}
+
+function computeFlags(board) {
+  const flags = [];
+  const seen = new Set();
+  for (const w of board) {
+    for (const o of board) {
+      if (o === w) continue;
+      if (beat(w, o) && o.boardRank < w.boardRank) {
+        const key = w.id + ">" + o.id;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const mutual = beat(o, w);
+        flags.push({
+          level: mutual ? "warn" : "bad", a: w, b: o,
+          text: mutual
+            ? `Split series: #${w.boardRank} ${w.name} and #${o.boardRank} ${o.name} have each beaten the other. Check who won most recently.`
+            : `#${w.boardRank} ${w.name} beat #${o.boardRank} ${o.name}, but is ranked below him.`
+        });
+      }
+    }
+    if (w.statedRank && Math.abs(w.statedRank - w.boardRank) >= 3) {
+      flags.push({ level: "info", a: w,
+        text: `${w.name}: rater's comment says "Ranked #${w.statedRank}", board has him #${w.boardRank}.` });
+    }
+    for (const o of w.h2hWins) {
+      if (!findOnBoard(board, o.name, o.school) && o.rank && o.rank <= board.length) {
+        // ranked opponent not on this board: informational only
+      }
+    }
+  }
+  const order = { bad: 0, warn: 1, info: 2 };
+  return flags.sort((x, y) => order[x.level] - order[y.level]);
+}
+
+const CRITERIA = {
+  primary: [
+    { key: "nat", label: "Past nationals", val: bestNationals, show: bestNatLabel },
+    { key: "h2h", label: "Wins over ranked NAIA", val: w => w.h2hWins.length, show: w => fmtOpps(w.h2hWins) },
+    { key: "com", label: "Common-opp. wins over ranked", val: w => w.commonWins.length, show: w => fmtOpps(w.commonWins) },
+  ],
+  secondary: [
+    { key: "trn", label: "Quality tournament finishes", val: w => w.tournaments.length, show: w => w.tournaments.join(", ") || "none" },
+    { key: "los", label: "Listed losses (fewer is better)", val: w => -w.losses.length, show: w => w.losses.join(", ") || "none" },
+  ],
+};
+function fmtOpps(list) { return list.length ? list.map(o => `#${o.rank} ${o.name}`).join(", ") : "none"; }
+
+function compare(a, b) {
+  const rows = [];
+  const ab = beat(a, b), ba = beat(b, a);
+  rows.push({ label: "Head-to-head", a: ab ? "Won" : (ba ? "Lost" : "-"), b: ba ? "Won" : (ab ? "Lost" : "-"),
+              edge: ab && !ba ? "a" : ba && !ab ? "b" : null });
+  let pScore = 0, sScore = 0;
+  const reasons = [];
+  for (const c of CRITERIA.primary) {
+    const va = c.val(a), vb = c.val(b);
+    const edge = va > vb ? "a" : vb > va ? "b" : null;
+    if (edge) { pScore += edge === "a" ? 1 : -1; reasons.push(`${c.label}: ${edge === "a" ? a.name : b.name}`); }
+    rows.push({ label: c.label, a: c.show(a), b: c.show(b), edge, tier: "primary" });
+  }
+  for (const c of CRITERIA.secondary) {
+    const va = c.val(a), vb = c.val(b);
+    const edge = va > vb ? "a" : vb > va ? "b" : null;
+    if (edge) sScore += edge === "a" ? 1 : -1;
+    rows.push({ label: c.label, a: c.show(a), b: c.show(b), edge, tier: "secondary" });
+  }
+
+  let winner = null, basis = "";
+  if (ab !== ba) { winner = ab ? a : b; basis = "Head-to-head"; reasons.unshift(`${winner.name} won their match`); }
+  else if (pScore) { winner = pScore > 0 ? a : b; basis = "Primary criteria"; }
+  else if (sScore) {
+    winner = sScore > 0 ? a : b; basis = "Secondary criteria";
+    if (reasons.length) reasons.push("Primary criteria split evenly, so secondary criteria decide");
+    for (const c of CRITERIA.secondary) {
+      const va = c.val(a), vb = c.val(b);
+      if (va !== vb) reasons.push(`${c.label}: ${va > vb ? a.name : b.name}`);
+    }
+  } else {
+    const na = bestNationals(a), nb = bestNationals(b);
+    if (na !== nb) { winner = na > nb ? a : b; basis = "Tie-break"; reasons.push(`Similar resumes; ${winner.name} has the stronger nationals history`); }
+  }
+  if (ab && ba) reasons.unshift("Split head-to-head, so it falls through to the other criteria");
+  if (!winner) reasons.push("Too close to call from the comments. Check View Matches.");
+  return { winner, basis, reasons, rows };
+}
+
+function diffBoards(oldB, newB) {
+  const key = w => lastName(w.name) + "|" + w.team.toLowerCase();
+  const oldMap = new Map(oldB.map(w => [key(w), w]));
+  const newMap = new Map(newB.map(w => [key(w), w]));
+  const moves = [], added = [], dropped = [], newEvidence = [];
+  for (const w of newB) {
+    const o = oldMap.get(key(w));
+    if (!o) { added.push(w); continue; }
+    if (o.boardRank !== w.boardRank) moves.push({ w, from: o.boardRank, to: w.boardRank });
+    const oldWins = new Set([...o.h2hWins, ...o.commonWins].map(x => lastName(x.name)));
+    const freshWins = [...w.h2hWins, ...w.commonWins].filter(x => !oldWins.has(lastName(x.name)));
+    const oldLoss = new Set(o.losses.map(l => l.toLowerCase()));
+    const freshLoss = w.losses.filter(l => !oldLoss.has(l.toLowerCase()));
+    const commentChanged = (o.comment || "") !== (w.comment || "");
+    if (freshWins.length || freshLoss.length || commentChanged) newEvidence.push({ w, freshWins, freshLoss, commentChanged });
+  }
+  for (const o of oldB) if (!newMap.has(key(o))) dropped.push(o);
+  moves.sort((x, y) => (y.from - y.to) - (x.from - x.to));
+  return { moves, added, dropped, newEvidence };
+}
+
+// parse the short forms used in the edit form
+function parseOppList(s) {
+  return s.split(/[,;]/).map(x => x.trim()).filter(Boolean).map(x => {
+    const m = x.match(/^#?(\d+)?\s*([^()]+?)\s*(?:\(([^)]*)\))?$/);
+    return m ? { rank: m[1] ? +m[1] : null, name: m[2].trim(), school: (m[3] || "").trim() } : { rank: null, name: x, school: "" };
+  });
+}
+function fmtOppsEdit(list) { return list.map(o => `${o.rank ? "#" + o.rank + " " : ""}${o.name}${o.school ? " (" + o.school + ")" : ""}`).join(", "); }
+function parseNatList(s) {
+  return s.split(/[,;]/).map(x => x.trim()).filter(Boolean).map(x => {
+    const y = (x.match(/\d{4}/) || [""])[0];
+    const rest = x.replace(y, "").trim();
+    if (/champ/i.test(rest)) return natEntry(y, "champion", 1);
+    if (/blood|BR\b/i.test(rest)) return natEntry(y, "blood round", null);
+    if (/NQ|qual/i.test(rest)) return natEntry(y, "qualifier", null);
+    const p = rest.match(/(\d+)/);
+    return natEntry(y, "placer", p ? +p[1] : null);
+  }).filter(e => e.year);
+}
+function fmtNatEdit(list) { return list.map(e => `${e.year} ${e.label}`).join(", "); }
+// ---CORE-END---
+
+// ================================================================ UI
+const WEIGHTS = ["125", "133", "141", "149", "157", "165", "174", "184", "197", "285"];
+const STORE_KEY = "naiaRankingsHelper.v1";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+let state = { board: [], weight: "125", label: "", showComments: false, editing: null };
+
+function loadStore() {
+  try { return JSON.parse(localStorage.getItem(STORE_KEY)) || { snapshots: {}, working: null }; }
+  catch { return { snapshots: {}, working: null }; }
+}
+function saveStore(s) {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(s)); return true; }
+  catch { alertMsg("Couldn't save to browser storage. Export a backup instead."); return false; }
+}
+function alertMsg(t) { $("parseMsg").textContent = t; }
+function persistWorking() {
+  const s = loadStore();
+  s.working = { board: state.board, weight: state.weight, label: state.label };
+  saveStore(s);
+}
+
+function renumber() { state.board.forEach((w, i) => w.boardRank = i + 1); }
+
+function renderAll() {
+  renderBoard(); renderFlags(); renderPairs(); renderCompareSelectors(); renderCompare(); renderChanges(); renderSaved();
+  $("boardMeta").textContent = state.board.length ? `· ${state.weight} lbs · ${state.board.length} wrestlers` : "";
+}
+
+function chips(list, cls, fmt) {
+  if (!list.length) return '<span class="none">none</span>';
+  return list.map(x => `<span class="chip ${cls}">${esc(fmt ? fmt(x) : x)}</span>`).join("");
+}
+
+function natChip(e) {
+  const cls = e.tier === "champion" ? "gold" : e.tier === "placer" ? "good" : "warn";
+  return `<span class="chip ${cls}">${esc(e.year + " " + e.label)}</span>`;
+}
+
+function renderBoard() {
+  const wrap = $("boardWrap");
+  if (!state.board.length) { wrap.innerHTML = '<p class="hint">Nothing parsed yet.</p>'; return; }
+  const flagged = new Set(computeFlags(state.board).filter(f => f.level !== "info").flatMap(f => [f.a.id, f.b && f.b.id]));
+  let html = `<table><thead><tr>
+    <th></th><th>#</th><th>Wrestler</th><th>Nationals</th><th>Wins over ranked</th><th>Common-opp. wins</th>
+    <th>Losses</th><th>Tournaments</th><th>Record</th><th></th></tr></thead><tbody>`;
+  state.board.forEach((w, i) => {
+    const conf = w.sources.map(s => `${s.name.replace(/^NAIA\s*-\s*/, "").replace(/\s*Ranking$/, "")} #${s.rank}`).join(", ");
+    const prev = w.previousRank ? ` · prev #${esc(w.previousRank)}` : "";
+    if (state.editing === w.id) {
+      html += `<tr><td></td><td class="rank">${w.boardRank}</td><td colspan="8" class="edit-area">
+        <div class="name">${esc(w.name)} <span class="team">${esc(w.team)}</span></div>
+        <div class="elbl">Nationals (e.g. "2026 3rd, 2025 NQ, 2024 Blood round, 2023 Champion")</div>
+        <input id="e-nat" value="${esc(fmtNatEdit(w.nationals))}">
+        <div class="elbl">Wins over ranked NAIA (e.g. "#12 Ramon (Life), #19 Valencia")</div>
+        <input id="e-h2h" value="${esc(fmtOppsEdit(w.h2hWins))}">
+        <div class="elbl">Common-opponent wins over ranked</div>
+        <input id="e-com" value="${esc(fmtOppsEdit(w.commonWins))}">
+        <div class="elbl">Losses (comma-separated names)</div>
+        <input id="e-los" value="${esc(w.losses.join(", "))}">
+        <div class="elbl">Quality tournament finishes (comma-separated)</div>
+        <input id="e-trn" value="${esc(w.tournaments.join(", "))}">
+        <div class="comment">Original comment: ${esc(w.comment)}</div>
+        <div class="row" style="margin-top:8px"><button class="small" data-act="saveEdit" data-i="${i}">Save</button>
+        <button class="small secondary" data-act="cancelEdit">Cancel</button>
+        <button class="small secondary" data-act="reparse" data-i="${i}">Re-read from comment</button></div>
+      </td></tr>`;
+      return;
+    }
+    html += `<tr class="${flagged.has(w.id) ? "flagged" : ""}">
+      <td style="white-space:nowrap">
+        <button class="ghost" data-act="up" data-i="${i}" ${i === 0 ? "disabled" : ""} title="Move up">▲</button><br>
+        <button class="ghost" data-act="down" data-i="${i}" ${i === state.board.length - 1 ? "disabled" : ""} title="Move down">▼</button>
+      </td>
+      <td class="rank">${w.boardRank}${w.boardRank !== w.order ? `<div class="team">was ${w.order}</div>` : ""}</td>
+      <td><div class="name">${esc(w.name)}</div><div class="team">${esc(w.team)}</div>
+          <div class="team">${esc(conf)}${prev}</div>
+          ${state.showComments ? `<div class="comment">${esc(w.comment)}</div>` : ""}</td>
+      <td>${w.nationals.length ? w.nationals.map(natChip).join("") : '<span class="none">none</span>'}</td>
+      <td>${chips(w.h2hWins, "good", o => `#${o.rank ?? "?"} ${o.name}`)}</td>
+      <td>${chips(w.commonWins, "", o => `#${o.rank ?? "?"} ${o.name}`)}</td>
+      <td>${chips(w.losses, "bad")}</td>
+      <td>${chips(w.tournaments, "")}</td>
+      <td>${chips(w.records, "")}</td>
+      <td><button class="ghost" data-act="edit" data-i="${i}" title="Fix parsed data">✎</button></td>
+    </tr>`;
+  });
+  wrap.innerHTML = html + "</tbody></table>";
+}
+
+function renderFlags() {
+  const flags = computeFlags(state.board);
+  const serious = flags.filter(f => f.level !== "info").length;
+  const c = $("flagCount");
+  c.textContent = serious; c.classList.toggle("hidden", !serious);
+  $("flagsWrap").innerHTML = !state.board.length ? '<p class="hint">Nothing parsed yet.</p>'
+    : flags.length ? flags.map(f => `<div class="flag ${f.level}">${esc(f.text)}</div>`).join("")
+    : '<div class="flag info">No conflicts found in the comments. (Matches nobody wrote down can\'t be checked.)</div>';
+}
+
+function pairHtml(a, b) {
+  const r = compare(a, b);
+  const agrees = r.winner === a, disagree = r.winner && r.winner === b;
+  const verdict = !r.winner ? "Toss-up" : `Criteria favor ${esc(r.winner.name)}`;
+  const tag = !r.winner ? "" : agrees ? ' <span class="chip good">matches board</span>' : ' <span class="chip bad">board disagrees</span>';
+  return `<div class="pair ${disagree ? "disagree" : ""}">
+    <div>#${a.boardRank} <b>${esc(a.name)}</b> vs #${b.boardRank} <b>${esc(b.name)}</b></div>
+    <div class="verdict">${verdict}${r.basis ? ` <span class="hint">(${esc(r.basis)})</span>` : ""}${tag}</div>
+    <ul>${r.reasons.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
+    <button class="small secondary" style="margin-top:6px" data-act="cmp" data-a="${esc(a.id)}" data-b="${esc(b.id)}">Side by side</button>
+  </div>`;
+}
+
+function renderPairs() {
+  const b = state.board;
+  if (b.length < 2) { $("pairsWrap").innerHTML = '<p class="hint">Need at least two wrestlers.</p>'; return; }
+  let html = "";
+  for (let i = 0; i < b.length - 1; i++) html += pairHtml(b[i], b[i + 1]);
+  $("pairsWrap").innerHTML = html;
+}
+
+function renderCompareSelectors() {
+  const opts = state.board.map(w => `<option value="${esc(w.id)}">#${w.boardRank} ${esc(w.name)}</option>`).join("");
+  for (const [id, def] of [["cmpA", 0], ["cmpB", 1]]) {
+    const sel = $(id), cur = sel.value;
+    sel.innerHTML = opts;
+    if (state.board.some(w => w.id === cur)) sel.value = cur;
+    else if (state.board[def]) sel.value = state.board[def].id;
+  }
+}
+
+function renderCompare() {
+  const a = state.board.find(w => w.id === $("cmpA").value), b = state.board.find(w => w.id === $("cmpB").value);
+  if (!a || !b || a === b) { $("compareWrap").innerHTML = '<p class="hint">Pick two different wrestlers.</p>'; return; }
+  const r = compare(a, b);
+  let html = `<div class="crit" style="border-top:none"><div></div>
+    <div><b>#${a.boardRank} ${esc(a.name)}</b><div class="team">${esc(a.team)}</div></div>
+    <div><b>#${b.boardRank} ${esc(b.name)}</b><div class="team">${esc(b.team)}</div></div></div>`;
+  let lastTier = null;
+  for (const row of r.rows) {
+    if (row.tier && row.tier !== lastTier) { html += `<h3>${row.tier === "primary" ? "Primary" : "Secondary"}</h3>`; lastTier = row.tier; }
+    html += `<div class="crit"><div class="lbl">${esc(row.label)}</div>
+      <div class="${row.edge === "a" ? "win" : ""}">${esc(row.a)}</div>
+      <div class="${row.edge === "b" ? "win" : ""}">${esc(row.b)}</div></div>`;
+  }
+  html += `<div class="pair" style="margin-top:14px"><div class="verdict">${r.winner ? "Criteria favor " + esc(r.winner.name) : "Toss-up"}
+    ${r.basis ? `<span class="hint">(${esc(r.basis)})</span>` : ""}</div>
+    <ul>${r.reasons.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>
+    <h3>Comments</h3><div class="side">
+    <div class="card"><b>${esc(a.name)}</b><div class="comment">${esc(a.comment)}</div></div>
+    <div class="card"><b>${esc(b.name)}</b><div class="comment">${esc(b.comment)}</div></div></div>`;
+  $("compareWrap").innerHTML = html;
+}
+
+function snapshotsFor(weight) { return (loadStore().snapshots[weight] || []); }
+
+function renderChanges() {
+  const snaps = snapshotsFor(state.weight);
+  const sel = $("changesBase"), cur = sel.value;
+  sel.innerHTML = snaps.map((s, i) => `<option value="${i}">${esc(s.label || "Untitled")} · ${new Date(s.savedAt).toLocaleDateString()}</option>`).reverse().join("");
+  if (cur && snaps[cur]) sel.value = cur;
+  const wrap = $("changesWrap");
+  if (!snaps.length) { wrap.innerHTML = `<p class="hint">No saved snapshots for ${esc(state.weight)} lbs yet. Save one from the Board tab, then next week paste the new board to see what changed.</p>`; return; }
+  if (!state.board.length) { wrap.innerHTML = '<p class="hint">Paste the current board first.</p>'; return; }
+  const base = snaps[sel.value ?? snaps.length - 1];
+  const d = diffBoards(base.board, state.board);
+  let html = "";
+  html += `<h3>Rank moves</h3>` + (d.moves.length ? d.moves.map(m => {
+    const up = m.from > m.to;
+    return `<div>${up ? '<span class="chip good">▲ ' + (m.from - m.to) + "</span>" : '<span class="chip bad">▼ ' + (m.to - m.from) + "</span>"}
+      ${esc(m.w.name)}: #${m.from} → #${m.to}</div>`; }).join("") : '<p class="hint">No movement.</p>');
+  html += `<h3>New on the board</h3>` + (d.added.length ? d.added.map(w => `<div><span class="chip good">new</span> #${w.boardRank} ${esc(w.name)} (${esc(w.team)})</div>`).join("") : '<p class="hint">None.</p>');
+  html += `<h3>Dropped off</h3>` + (d.dropped.length ? d.dropped.map(w => `<div><span class="chip bad">out</span> was #${w.boardRank} ${esc(w.name)} (${esc(w.team)})</div>`).join("") : '<p class="hint">None.</p>');
+  html += `<h3>New evidence in comments</h3>` + (d.newEvidence.length ? d.newEvidence.map(e => `<div style="margin:4px 0">
+      <b>${esc(e.w.name)}</b>
+      ${e.freshWins.map(o => `<span class="chip good">new win: #${o.rank ?? "?"} ${esc(o.name)}</span>`).join("")}
+      ${e.freshLoss.map(l => `<span class="chip bad">new loss: ${esc(l)}</span>`).join("")}
+      ${!e.freshWins.length && !e.freshLoss.length ? '<span class="chip">comment edited</span>' : ""}
+    </div>`).join("") : '<p class="hint">No comment changes.</p>');
+  wrap.innerHTML = html;
+}
+
+function renderSaved() {
+  const store = loadStore();
+  const weights = Object.keys(store.snapshots).filter(k => store.snapshots[k].length).sort((a, b) => a - b);
+  if (!weights.length) { $("savedWrap").innerHTML = '<p class="hint">No snapshots saved yet.</p>'; return; }
+  let html = "<table><thead><tr><th>Weight</th><th>Label</th><th>Saved</th><th>Wrestlers</th><th></th></tr></thead><tbody>";
+  for (const wt of weights) store.snapshots[wt].forEach((s, i) => {
+    html += `<tr><td>${esc(wt)}</td><td>${esc(s.label || "Untitled")}</td><td>${new Date(s.savedAt).toLocaleString()}</td>
+      <td>${s.board.length}</td><td style="white-space:nowrap">
+      <button class="small secondary" data-act="loadSnap" data-w="${esc(wt)}" data-i="${i}">Open</button>
+      <button class="small secondary" data-act="delSnap" data-w="${esc(wt)}" data-i="${i}">Delete</button></td></tr>`;
+  });
+  $("savedWrap").innerHTML = html + "</tbody></table>";
+}
+
+// ---------------------------------------------------------------- events
+const SAMPLE = `Order
+Rank
+Wrestler
+Team
+Leagues
+Matches
+Previous Rank
+Comments
+1
+
+1st
+Marcus Thornfield
+Prairie State College
+NAIA Men; NAIA - Great Plains
+View Matches
+1
+NAIA - GPAC Ranking - 1
+Comments: 2026 NAIA National Champion, GPAC Champ, 24-2 last season
+Points: 20.0
+2
+
+2nd
+Dante Okafor
+River Valley (Iowa)
+NAIA Men; NAIA - Heart
+View Matches
+2
+NAIA - Heart of America Ranking - 1
+Comments: Ranked #3 Win over #15 Bellamy (Hill Country) Valley Open finalist. lost to Northern State. 3rd 2026 NAIA Championship
+Points: 20.0
+3
+
+3rd
+Wes Calloway
+Gulf Coast
+NAIA Men; NAIA - Southern States
+View Matches
+5
+NAIA - Southern States Ranking - 1
+Comments: Ranked #5 / Harbor Open Champ / WINS over #12 Ruiz (Summit), #19 Vance (Lakeview) / COMMON over #2 Hartley, #21 Lindqvist / 2026 NAIA AA 5th
+Points: 20.0
+4
+
+4th
+Ben Ruiz
+Summit (Ga.)
+NAIA Men; NAIA - Mid-South
+View Matches
+3
+NAIA - Mid-South Ranking - 1
+Comments: Ranked #4 / Win over #6 Okafor (River Valley) / 2025 NQ, 2026 blood round / Harbor Open 2nd
+Points: 20.0
+5
+
+5th
+Theo Vance
+Lakeview
+NAIA Men; NAIA - Cascade
+View Matches
+4
+NAIA - Cascade Ranking - 1
+Comments: Ranked #9. 18-4. Pacific Classic Champ. lost to Calloway. 2025 NAIA AA 7th
+Points: 20.0`;
+
+$("weight").innerHTML = WEIGHTS.map(w => `<option value="${w}">${w}</option>`).join("");
+$("weight").addEventListener("change", e => { state.weight = e.target.value; persistWorking(); renderAll(); });
+$("snapLabel").addEventListener("input", e => { state.label = e.target.value; persistWorking(); });
+
+$("parseBtn").addEventListener("click", () => {
+  const txt = $("paste").value;
+  if (!txt.trim()) { alertMsg("Paste the board first."); return; }
+  const b = parseBoard(txt);
+  if (!b.length) { alertMsg("Couldn't find any wrestlers. Make sure the copy includes the rank column (1st, 2nd, ...)."); return; }
+  state.board = b; state.editing = null;
+  const noComment = b.filter(w => !w.comment).length;
+  alertMsg(`Parsed ${b.length} wrestlers${noComment ? `, ${noComment} with no comment` : ""}.`);
+  persistWorking(); renderAll(); showTab("board");
+});
+$("sampleBtn").addEventListener("click", () => { $("paste").value = SAMPLE; $("parseBtn").click(); });
+
+$("toggleComments").addEventListener("click", () => {
+  state.showComments = !state.showComments;
+  $("toggleComments").textContent = state.showComments ? "Hide comments" : "Show comments";
+  renderBoard();
+});
+
+$("saveSnapBtn").addEventListener("click", () => {
+  if (!state.board.length) return;
+  const s = loadStore();
+  (s.snapshots[state.weight] ||= []).push({ label: state.label || `Snapshot ${new Date().toLocaleDateString()}`, savedAt: Date.now(), board: state.board });
+  if (saveStore(s)) { alertMsg(`Saved snapshot for ${state.weight} lbs.`); renderChanges(); renderSaved(); }
+});
+
+document.body.addEventListener("click", e => {
+  const t = e.target.closest("[data-act]");
+  if (!t) return;
+  const i = +t.dataset.i, act = t.dataset.act, b = state.board;
+  if (act === "up" && i > 0) { [b[i - 1], b[i]] = [b[i], b[i - 1]]; renumber(); }
+  else if (act === "down" && i < b.length - 1) { [b[i + 1], b[i]] = [b[i], b[i + 1]]; renumber(); }
+  else if (act === "edit") state.editing = b[i].id;
+  else if (act === "cancelEdit") state.editing = null;
+  else if (act === "saveEdit") {
+    const w = b[i];
+    w.nationals = parseNatList($("e-nat").value);
+    w.h2hWins = parseOppList($("e-h2h").value);
+    w.commonWins = parseOppList($("e-com").value);
+    w.losses = $("e-los").value.split(",").map(x => x.trim()).filter(Boolean);
+    w.tournaments = $("e-trn").value.split(",").map(x => x.trim()).filter(Boolean);
+    w.edited = true; state.editing = null;
+  }
+  else if (act === "reparse") { Object.assign(b[i], extractEvidence(b[i].comment)); state.editing = null; }
+  else if (act === "cmp") { $("cmpA").value = t.dataset.a; $("cmpB").value = t.dataset.b; renderCompare(); showTab("compare"); return; }
+  else if (act === "loadSnap") {
+    const snap = loadStore().snapshots[t.dataset.w][i];
+    state.board = JSON.parse(JSON.stringify(snap.board)); state.weight = t.dataset.w; state.label = snap.label;
+    $("weight").value = state.weight; $("snapLabel").value = state.label;
+    persistWorking(); renderAll(); showTab("board"); return;
+  }
+  else if (act === "delSnap") {
+    if (!confirm("Delete this snapshot?")) return;
+    const s = loadStore(); s.snapshots[t.dataset.w].splice(i, 1); saveStore(s); renderSaved(); renderChanges(); return;
+  }
+  else return;
+  persistWorking(); renderAll();
+});
+
+$("cmpA").addEventListener("change", renderCompare);
+$("cmpB").addEventListener("change", renderCompare);
+$("changesBase").addEventListener("change", renderChanges);
+
+function showTab(name) {
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.dataset.tab === name));
+  document.querySelectorAll(".tabpane").forEach(p => p.classList.toggle("hidden", p.id !== "tab-" + name));
+}
+$("tabs").addEventListener("click", e => { const t = e.target.closest(".tab"); if (t) showTab(t.dataset.tab); });
+
+$("exportBtn").addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify(loadStore(), null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `naia-rankings-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click(); URL.revokeObjectURL(a.href);
+});
+$("importBtn").addEventListener("click", () => $("importFile").click());
+$("importFile").addEventListener("change", async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    if (!data || typeof data.snapshots !== "object") throw new Error("bad file");
+    const s = loadStore();
+    for (const [wt, list] of Object.entries(data.snapshots)) {
+      const existing = new Set((s.snapshots[wt] ||= []).map(x => x.savedAt));
+      for (const snap of list) if (!existing.has(snap.savedAt)) s.snapshots[wt].push(snap);
+      s.snapshots[wt].sort((a, b) => a.savedAt - b.savedAt);
+    }
+    saveStore(s); alertMsg("Backup imported."); renderAll();
+  } catch { alertMsg("That file isn't a valid backup."); }
+  e.target.value = "";
+});
+
+// restore last working board
+(function init() {
+  const s = loadStore();
+  if (s.working && s.working.board) {
+    state.board = s.working.board; state.weight = s.working.weight || "125"; state.label = s.working.label || "";
+  }
+  $("weight").value = state.weight; $("snapLabel").value = state.label;
+  renderAll();
+})();
+</script>
+</body>
+</html>
