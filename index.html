@@ -4,95 +4,172 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NAIA Rankings Helper</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/barlow@5/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/barlow@5/500.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/barlow@5/600.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/barlow-condensed@5/500.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/barlow-condensed@5/700.css">
 <style>
   :root {
-    --bg: #f5f6f8; --card: #fff; --ink: #1c2330; --muted: #5d6675; --line: #e1e4ea;
-    --accent: #1f3a8a; --accent-soft: #e8edfb; --good: #1d7a46; --good-soft: #e5f4ec;
-    --warn: #a15c00; --warn-soft: #fdf1df; --bad: #b42318; --bad-soft: #fdecea;
+    --ink: #141c2b; --ink-2: #4a5568; --ink-3: #8792a2;
+    --navy: #1b2c4c; --navy-2: #24395f;
+    --bg: #edeff3; --paper: #fff; --rule: #d8dce3; --rule-2: #eceff3;
+    --gold: #a8730f; --gold-soft: #fbf1dc;
+    --win: #1e6b45; --win-soft: #e3f1e9;
+    --loss: #a6322a; --loss-soft: #f8e4e2;
+    --warn: #8a5a00; --warn-soft: #fbefd9;
+    --focus: #3b82f6;
+    --cond: "Barlow Condensed", "Arial Narrow", sans-serif;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
-  header { background: var(--accent); color: #fff; padding: 14px 24px; display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
-  header h1 { margin: 0; font-size: 20px; font-weight: 650; }
-  header span { opacity: .8; font-size: 13px; }
-  main { max-width: 1280px; margin: 0 auto; padding: 20px 24px 60px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; }
-  h2 { font-size: 16px; margin: 0 0 10px; }
-  h3 { font-size: 14px; margin: 14px 0 6px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  body { margin: 0; font: 15px/1.5 "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink);
+         -webkit-font-smoothing: antialiased; }
+  .rank, .stat .v, .weights button, .chip { font-variant-numeric: tabular-nums; }
+  td.who-cell { min-width: 210px; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+  /* header + weight strip */
+  .top { background: var(--navy); color: #fff; }
+  .top-inner { max-width: 1280px; margin: 0 auto; padding: 14px 28px 0; }
+  .brand { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .brand h1 { margin: 0; font: 700 26px/1 var(--cond); letter-spacing: .01em; }
+  .brand p { margin: 0; font-size: 13px; color: #b9c3d6; }
+  .weights { display: flex; gap: 2px; margin-top: 14px; overflow-x: auto; }
+  .weights button { flex: 1 0 64px; background: transparent; border: 0; border-radius: 0; color: #b9c3d6; cursor: pointer;
+    font: 700 22px/1 var(--cond); padding: 10px 6px 12px; border-bottom: 3px solid transparent; }
+  .weights button:hover { color: #fff; background: var(--navy-2); }
+  .weights button[aria-pressed="true"] { color: #fff; border-bottom-color: var(--gold); background: var(--navy-2); }
+  .weights button small { display: block; font: 500 11px/1 "Barlow", sans-serif; margin-top: 4px; color: #8fa0bd; }
+
+  main { max-width: 1280px; margin: 0 auto; padding: 22px 28px 64px; }
+  .panel { overflow-x: auto; background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: 18px 20px; margin-bottom: 18px; }
+  h2 { font: 700 22px/1.2 var(--cond); margin: 0 0 4px; letter-spacing: .01em; }
+  h3 { font-size: 14px; font-weight: 600; margin: 20px 0 8px; color: var(--ink); padding-bottom: 6px; border-bottom: 1px solid var(--rule-2); }
   .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; }
-  label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
-  select, input[type=text] { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
-  textarea { width: 100%; min-height: 150px; font: 13px/1.4 ui-monospace, Consolas, monospace; padding: 10px; border: 1px solid var(--line); border-radius: 8px; resize: vertical; }
-  button { font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
-  button.secondary { background: #fff; color: var(--accent); }
-  button.small { padding: 2px 8px; font-size: 12px; }
-  button.ghost { border-color: transparent; background: transparent; color: var(--muted); padding: 2px 6px; }
-  button.ghost:hover { color: var(--accent); }
-  button:disabled { opacity: .4; cursor: default; }
-  .hint { color: var(--muted); font-size: 13px; }
-  .tabs { display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
-  .tab { background: none; color: var(--muted); border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 14px; }
-  .tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
-  .tab .count { background: var(--bad-soft); color: var(--bad); border-radius: 10px; padding: 0 7px; font-size: 12px; margin-left: 4px; }
+  label { font-size: 13px; color: var(--ink-2); display: flex; flex-direction: column; gap: 4px; font-weight: 500; }
+  select, input[type=text] { font: inherit; padding: 7px 10px; border: 1px solid var(--rule); border-radius: 4px; background: #fff; color: var(--ink); }
+  textarea { width: 100%; min-height: 140px; font: 13px/1.45 ui-monospace, Consolas, monospace; padding: 10px 12px; border: 1px solid var(--rule);
+             border-radius: 4px; resize: vertical; background: #fafbfc; color: var(--ink); }
+  button { font: 600 14px/1 "Barlow", sans-serif; padding: 9px 16px; border-radius: 4px; border: 1px solid var(--navy); background: var(--navy); color: #fff; cursor: pointer; }
+  button:hover { background: var(--navy-2); }
+  button.secondary { background: #fff; color: var(--navy); border-color: var(--rule); }
+  button.secondary:hover { border-color: var(--navy); }
+  button.small { padding: 6px 10px; font-size: 13px; }
+  button.icon { background: none; border: 0; color: var(--ink-3); padding: 4px; border-radius: 4px; line-height: 0; }
+  button.icon:hover { color: var(--navy); background: var(--rule-2); }
+  button.icon svg { width: 16px; height: 16px; }
+  button:disabled { opacity: .35; cursor: default; }
+  .hint { color: var(--ink-2); font-size: 13.5px; margin: 2px 0 12px; max-width: 75ch; }
+  .muted { color: var(--ink-3); }
   .hidden { display: none !important; }
-  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-  th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 2px solid var(--line); white-space: nowrap; }
-  td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  tr.flagged td { background: #fffaf3; }
-  .rank { font-weight: 700; font-size: 16px; white-space: nowrap; }
-  .name { font-weight: 600; }
-  .team { color: var(--muted); font-size: 12.5px; }
-  .chip { display: inline-block; padding: 1px 7px; margin: 1px 3px 1px 0; border-radius: 10px; font-size: 12px; background: var(--accent-soft); color: var(--accent); white-space: nowrap; }
-  .chip.good { background: var(--good-soft); color: var(--good); }
-  .chip.bad { background: var(--bad-soft); color: var(--bad); }
+
+  /* paste panel collapses once a board is loaded */
+  .loaded-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .loaded-bar strong { font: 700 20px/1 var(--cond); }
+  .status { font-size: 13.5px; color: var(--ink-2); }
+
+  /* tabs */
+  .tabs { display: flex; gap: 0; margin: 0 0 18px; border-bottom: 1px solid var(--rule); overflow-x: auto; }
+  .tab { background: none; color: var(--ink-2); border: 0; border-bottom: 3px solid transparent; border-radius: 0; padding: 10px 16px 9px; font-weight: 600; white-space: nowrap; }
+  .tab:hover { background: none; color: var(--ink); }
+  .tab.active { color: var(--navy); border-bottom-color: var(--navy); }
+  .tab .count { background: var(--loss); color: #fff; border-radius: 9px; padding: 1px 7px; font-size: 12px; margin-left: 6px; }
+
+  /* board */
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; font-size: 12.5px; color: var(--ink-2); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+  td { padding: 12px 10px; border-bottom: 1px solid var(--rule-2); vertical-align: top; }
+  tbody tr:hover td { background: #fafbfc; }
+  tr.flagged td:first-child { box-shadow: inset 3px 0 0 var(--loss); }
+  .rank { font: 700 34px/0.9 var(--cond); color: var(--navy); white-space: nowrap; }
+  .rank .was { display: block; font: 500 12px/1.4 "Barlow", sans-serif; color: var(--ink-3); margin-top: 4px; }
+  .name { font-weight: 600; font-size: 15.5px; }
+  .team { color: var(--ink-2); font-size: 13px; }
+  .move { display: flex; flex-direction: column; gap: 2px; }
+  .chip { display: inline-block; padding: 2px 8px; margin: 2px 4px 2px 0; border-radius: 3px; font-size: 12.5px; font-weight: 500;
+          background: var(--rule-2); color: var(--ink); white-space: nowrap; }
+  .chip.good { background: var(--win-soft); color: var(--win); }
+  .chip.bad { background: var(--loss-soft); color: var(--loss); }
   .chip.warn { background: var(--warn-soft); color: var(--warn); }
-  .chip.gold { background: #fff4cc; color: #7a5a00; }
-  .none { color: #b0b6c0; }
-  .comment { font-size: 12px; color: var(--muted); margin-top: 4px; max-width: 420px; }
-  .flag { padding: 8px 12px; border-radius: 8px; margin: 6px 0; font-size: 14px; }
-  .flag.bad { background: var(--bad-soft); color: var(--bad); }
-  .flag.warn { background: var(--warn-soft); color: var(--warn); }
-  .flag.info { background: var(--accent-soft); color: var(--accent); }
-  .pair { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
-  .pair.disagree { border-color: #f3b4ac; background: #fff8f7; }
-  .pair .verdict { font-weight: 600; }
-  .pair ul { margin: 6px 0 0 18px; padding: 0; font-size: 13px; color: var(--muted); }
+  .chip.gold { background: var(--gold-soft); color: var(--gold); font-weight: 600; }
+  .chip.flo { background: var(--navy); color: #fff; font-size: 11px; padding: 1px 6px; vertical-align: 2px; }
+  .none { color: #b4bcc8; }
+  .comment { font-size: 13px; color: var(--ink-2); margin-top: 6px; max-width: 60ch; }
+
+  /* flags, pairs */
+  .flag { padding: 10px 14px; border-radius: 4px; margin: 8px 0; font-size: 14.5px; border-left: 3px solid; }
+  .flag.bad { background: var(--loss-soft); border-color: var(--loss); color: #6e1f19; }
+  .flag.warn { background: var(--warn-soft); border-color: var(--warn); color: #5c3c00; }
+  .flag.info { background: #eef2f8; border-color: var(--navy); color: var(--navy); }
+  .pair { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; border-bottom: 1px solid var(--rule-2); padding: 14px 0; }
+  .pair:last-child { border-bottom: 0; }
+  .pair.disagree { box-shadow: inset 3px 0 0 var(--loss); padding-left: 14px; }
+  .pair .who { font-size: 15px; }
+  .pair .who b { font-weight: 600; }
+  .pair .verdict { font-weight: 600; font-size: 14px; }
+  .pair ul { margin: 6px 0 0 18px; padding: 0; font-size: 13.5px; color: var(--ink-2); grid-column: 1; }
+  .pair .actions { grid-row: 1 / span 3; grid-column: 2; align-self: start; }
+  .verdict-box { border: 1px solid var(--rule); border-radius: 4px; padding: 12px 16px; margin-top: 16px; }
+
+  /* compare */
+  .crit { display: grid; grid-template-columns: 200px 1fr 1fr; border-bottom: 1px solid var(--rule-2); }
+  .crit > div { padding: 9px 10px; font-size: 14px; }
+  .crit .lbl { color: var(--ink-2); font-size: 13.5px; }
+  .crit .win { background: var(--win-soft); box-shadow: inset 3px 0 0 var(--win); }
+  .crit.head > div { padding-bottom: 12px; }
   .side { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-  .side .card { margin: 0; }
-  .crit { display: grid; grid-template-columns: 180px 1fr 1fr; border-top: 1px solid var(--line); }
-  .crit > div { padding: 7px 8px; font-size: 13.5px; }
-  .crit .lbl { color: var(--muted); font-size: 12.5px; }
-  .crit .win { background: var(--good-soft); }
-  .edit-area input { width: 100%; font-size: 12.5px; padding: 4px 6px; margin: 2px 0; }
-  .edit-area .elbl { font-size: 11px; color: var(--muted); margin-top: 4px; }
-  footer { text-align: center; color: var(--muted); font-size: 12px; margin-top: 30px; }
-  @media (max-width: 800px) { .side { grid-template-columns: 1fr; } .crit { grid-template-columns: 110px 1fr 1fr; } }
+  .side > div { border: 1px solid var(--rule); border-radius: 4px; padding: 12px 14px; }
+
+  /* deep dive */
+  .stats { display: flex; gap: 36px; flex-wrap: wrap; margin: 6px 0 10px; }
+  .stat .v { font: 700 32px/1 var(--cond); color: var(--navy); }
+  .stat .k { font-size: 12.5px; color: var(--ink-2); margin-top: 4px; }
+  .line { margin: 5px 0; font-size: 14px; }
+
+  .edit-area input { width: 100%; font-size: 13.5px; padding: 6px 8px; margin: 2px 0 6px; }
+  .edit-area .elbl { font-size: 12.5px; color: var(--ink-2); margin-top: 6px; }
+  footer { color: var(--ink-3); font-size: 12.5px; margin-top: 36px; }
+  @media (max-width: 800px) {
+    main, .top-inner { padding-left: 16px; padding-right: 16px; }
+    .side { grid-template-columns: 1fr; }
+    .crit { grid-template-columns: 110px 1fr 1fr; }
+    .panel { padding: 14px; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <h1>NAIA Rankings Helper</h1>
-  <span>Unofficial tool for raters. Everything runs and stays in this browser.</span>
+<header class="top">
+  <div class="top-inner">
+    <div class="brand">
+      <h1>Rankings Helper</h1>
+      <p>For NAIA wrestling raters. Your data stays in this browser.</p>
+    </div>
+    <nav class="weights" id="weightStrip" aria-label="Weight class"></nav>
+  </div>
 </header>
 
 <main>
   <!-- INPUT -->
-  <section class="card" id="inputCard">
-    <h2>1. Paste the rankings board</h2>
-    <p class="hint">On the rankings page, select the whole table (from the "Order" header to the last "Points:" line), copy it, and paste it here.</p>
-    <div class="row" style="margin-bottom:10px">
-      <label>Weight class
-        <select id="weight"></select>
-      </label>
-      <label>Snapshot label
-        <input type="text" id="snapLabel" placeholder="e.g. Rating #3">
-      </label>
+  <section class="panel" id="inputCard">
+    <div id="loadedBar" class="loaded-bar hidden">
+      <div><strong id="loadedTitle"></strong> <span class="status" id="parseMsg2"></span></div>
+      <div class="row">
+        <label style="flex-direction:row; align-items:center; gap:8px">Snapshot label
+          <input type="text" id="snapLabel" placeholder="e.g. Rating 3"></label>
+        <button class="secondary small" id="newPasteBtn">Paste new board</button>
+      </div>
     </div>
-    <textarea id="paste" placeholder="Order&#10;Rank&#10;Wrestler&#10;Team&#10;..."></textarea>
-    <div class="row" style="margin-top:10px">
-      <button id="parseBtn">Parse board</button>
-      <button class="secondary" id="sampleBtn">Load sample (made-up names)</button>
-      <span class="hint" id="parseMsg"></span>
+    <div id="pasteArea">
+      <h2>Paste the rankings board</h2>
+      <p class="hint">On the rankings page, select the table from the Order header down to the last Points line, copy it, and paste it here. Pick the weight class above first.</p>
+      <select id="weight" class="hidden" aria-hidden="true"></select>
+      <textarea id="paste" placeholder="Order&#10;Rank&#10;Wrestler&#10;Team&#10;..."></textarea>
+      <div class="row" style="margin-top:12px; align-items:center">
+        <button id="parseBtn">Read board</button>
+        <button class="secondary" id="sampleBtn">Try with sample data</button>
+        <button class="secondary hidden" id="cancelPasteBtn">Cancel</button>
+        <span class="status" id="parseMsg"></span>
+      </div>
     </div>
   </section>
 
@@ -107,36 +184,40 @@
   </nav>
 
   <!-- BOARD -->
-  <section class="card tabpane" id="tab-board">
+  <section class="panel tabpane" id="tab-board">
     <div class="row" style="justify-content:space-between; margin-bottom:8px">
-      <h2 style="margin:0">Board <span class="hint" id="boardMeta"></span></h2>
+      <h2 style="margin:0">Board <span class="status" id="boardMeta"></span></h2>
       <div class="row">
-        <button class="secondary small" id="toggleComments">Show comments</button>
+        <button class="secondary small" id="toggleComments">Show rater comments</button>
         <button class="small" id="saveSnapBtn">Save snapshot</button>
       </div>
     </div>
-    <p class="hint">Use ▲▼ to try a different order; flags and pair checks update instantly. Click ✎ to fix anything the parser read wrong.</p>
+    <p class="hint">Move wrestlers up or down to try a different order; flags and pair checks update as you go. Use the pencil to fix anything that was read wrong.</p>
     <div id="boardWrap"><p class="hint">Nothing parsed yet.</p></div>
   </section>
 
   <!-- FLAGS -->
-  <section class="card tabpane hidden" id="tab-flags">
+  <section class="panel tabpane hidden" id="tab-flags">
     <h2>Flags</h2>
     <p class="hint">Head-to-head results that contradict the current order, plus big gaps between a rater's stated rank and the board.</p>
     <div id="flagsWrap"></div>
   </section>
 
   <!-- PAIRS -->
-  <section class="card tabpane hidden" id="tab-pairs">
+  <section class="panel tabpane hidden" id="tab-pairs">
     <h2>Pair check</h2>
-    <p class="hint">Each wrestler vs. the one directly below him, using the criteria in priority order:
-      <b>1)</b> head-to-head &nbsp; <b>2)</b> past nationals, wins over ranked NAIA, common-opponent wins over ranked &nbsp;
-      <b>3)</b> quality tournament finishes, losses &nbsp; <b>4)</b> if still close, the past qualifier/placer goes over.</p>
+    <p class="hint">Each wrestler against the one directly below him. Criteria are applied in this order:</p>
+    <ol class="hint" style="margin-top:-4px; padding-left:20px">
+      <li>Head-to-head result</li>
+      <li>Past nationals, wins over ranked NAIA wrestlers, common-opponent wins over ranked wrestlers</li>
+      <li>Quality tournament finishes, losses</li>
+      <li>If resumes are still close, the past qualifier or placer goes over</li>
+    </ol>
     <div id="pairsWrap"></div>
   </section>
 
   <!-- COMPARE -->
-  <section class="card tabpane hidden" id="tab-compare">
+  <section class="panel tabpane hidden" id="tab-compare">
     <h2>Compare any two</h2>
     <div class="row" style="margin-bottom:12px">
       <label>Wrestler A <select id="cmpA"></select></label>
@@ -146,7 +227,7 @@
   </section>
 
   <!-- DEEP DIVE -->
-  <section class="card tabpane hidden" id="tab-dive">
+  <section class="panel tabpane hidden" id="tab-dive">
     <h2>Deep dive</h2>
     <p class="hint">Open the wrestler's FloWrestling profile, select the results (from "Results" down through the last match), copy, and paste below.
       The results get attached to that wrestler and are used in flags, pair checks and comparisons.</p>
@@ -160,11 +241,11 @@
       <button class="secondary" id="diveClearBtn">Remove pasted results</button>
       <span class="hint" id="diveMsg"></span>
     </div>
-    <div id="diveWrap" style="margin-top:14px"></div>
+    <div id="diveWrap" style="margin-top:22px"></div>
   </section>
 
   <!-- CHANGES -->
-  <section class="card tabpane hidden" id="tab-changes">
+  <section class="panel tabpane hidden" id="tab-changes">
     <h2>Changes since a saved snapshot</h2>
     <div class="row" style="margin-bottom:12px">
       <label>Compare current board to <select id="changesBase"></select></label>
@@ -173,7 +254,7 @@
   </section>
 
   <!-- SAVED -->
-  <section class="card tabpane hidden" id="tab-saved">
+  <section class="panel tabpane hidden" id="tab-saved">
     <h2>Saved snapshots</h2>
     <p class="hint">Snapshots are stored only in this browser. Browsers can clear storage, so export a backup now and then.</p>
     <div id="savedWrap"></div>
@@ -186,7 +267,7 @@
     </div>
   </section>
 
-  <footer>Not affiliated with or endorsed by the NAIA. Parsed results can be wrong, so always check against View Matches.</footer>
+  <footer>Not affiliated with or endorsed by the NAIA. Results are read from pasted text and can be wrong; check anything important against View Matches.</footer>
 </main>
 
 <script>
@@ -632,6 +713,12 @@ const STORE_KEY = "naiaRankingsHelper.v1";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+const ICON = {
+  up: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 10l4-4 4 4"/></svg>',
+  down: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6l4 4 4-4"/></svg>',
+  edit: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10.5 2.5l3 3L6 13H3v-3z"/></svg>',
+  dive: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>',
+};
 let state = { board: [], weight: "125", label: "", showComments: false, editing: null };
 
 function loadStore() {
@@ -645,7 +732,7 @@ function saveStore(s) {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(s)); return true; }
   catch { alertMsg("Couldn't save to browser storage. Export a backup instead."); return false; }
 }
-function alertMsg(t) { $("parseMsg").textContent = t; }
+function alertMsg(t) { $("parseMsg").textContent = t; $("parseMsg2").textContent = t; }
 function persistWorking() {
   const s = loadStore();
   s.working = { board: state.board, weight: state.weight, label: state.label };
@@ -658,11 +745,28 @@ function floSearchUrl(name) {
   return "https://www.google.com/search?q=" + encodeURIComponent(`site:flowrestling.org/people "${name}"`);
 }
 
+let pasting = false;
+function renderWeightStrip() {
+  const snaps = loadStore().snapshots;
+  $("weightStrip").innerHTML = WEIGHTS.map(w => {
+    const n = (snaps[w] || []).length;
+    return `<button type="button" data-weight="${w}" aria-pressed="${w === state.weight}">${w}<small>${n ? n + " saved" : "&nbsp;"}</small></button>`;
+  }).join("");
+}
+function updatePastePanel() {
+  const loaded = state.board.length > 0 && !pasting;
+  $("loadedBar").classList.toggle("hidden", !loaded);
+  $("pasteArea").classList.toggle("hidden", loaded);
+  $("cancelPasteBtn").classList.toggle("hidden", !state.board.length);
+  $("loadedTitle").textContent = `${state.weight} lb board, ${state.board.length} wrestlers`;
+}
+
 function renderAll() {
+  renderWeightStrip(); updatePastePanel();
   PROFILES = loadStore().profiles;
   renderDiveSelector(); renderDive();
   renderBoard(); renderFlags(); renderPairs(); renderCompareSelectors(); renderCompare(); renderChanges(); renderSaved();
-  $("boardMeta").textContent = state.board.length ? `· ${state.weight} lbs · ${state.board.length} wrestlers` : "";
+  $("boardMeta").textContent = "";
 }
 
 function chips(list, cls, fmt) {
@@ -684,7 +788,7 @@ function renderBoard() {
     <th>Losses</th><th>Tournaments</th><th>Record</th><th></th></tr></thead><tbody>`;
   state.board.forEach((w, i) => {
     const conf = w.sources.map(s => `${s.name.replace(/^NAIA\s*-\s*/, "").replace(/\s*Ranking$/, "")} #${s.rank}`).join(", ");
-    const prev = w.previousRank ? ` · prev #${esc(w.previousRank)}` : "";
+    const prev = w.previousRank ? `, previously #${esc(w.previousRank)}` : "";
     if (state.editing === w.id) {
       html += `<tr><td></td><td class="rank">${w.boardRank}</td><td colspan="8" class="edit-area">
         <div class="name">${esc(w.name)} <span class="team">${esc(w.team)}</span></div>
@@ -707,11 +811,11 @@ function renderBoard() {
     }
     html += `<tr class="${flagged.has(w.id) ? "flagged" : ""}">
       <td style="white-space:nowrap">
-        <button class="ghost" data-act="up" data-i="${i}" ${i === 0 ? "disabled" : ""} title="Move up">▲</button><br>
-        <button class="ghost" data-act="down" data-i="${i}" ${i === state.board.length - 1 ? "disabled" : ""} title="Move down">▼</button>
+        <div class="move"><button class="icon" data-act="up" data-i="${i}" ${i === 0 ? "disabled" : ""} aria-label="Move ${esc(w.name)} up">${ICON.up}</button>
+        <button class="icon" data-act="down" data-i="${i}" ${i === state.board.length - 1 ? "disabled" : ""} aria-label="Move ${esc(w.name)} down">${ICON.down}</button></div>
       </td>
-      <td class="rank">${w.boardRank}${w.boardRank !== w.order ? `<div class="team">was ${w.order}</div>` : ""}</td>
-      <td><div class="name">${esc(w.name)}${profileOf(w) ? ' <span class="chip good" title="FloWrestling results attached">Flo</span>' : ""}</div><div class="team">${esc(w.team)}</div>
+      <td class="rank">${w.boardRank}${w.boardRank !== w.order ? `<span class="was">was ${w.order}</span>` : ""}</td>
+      <td class="who-cell"><div class="name">${esc(w.name)}${profileOf(w) ? ' <span class="chip flo" title="FloWrestling results attached">FLO</span>' : ""}</div><div class="team">${esc(w.team)}</div>
           <div class="team">${esc(conf)}${prev}</div>
           ${state.showComments ? `<div class="comment">${esc(w.comment)}</div>` : ""}</td>
       <td>${w.nationals.length ? w.nationals.map(natChip).join("") : '<span class="none">none</span>'}</td>
@@ -720,8 +824,8 @@ function renderBoard() {
       <td>${chips(w.losses, "bad")}</td>
       <td>${chips(w.tournaments, "")}</td>
       <td>${chips(w.records, "")}</td>
-      <td style="white-space:nowrap"><button class="ghost" data-act="edit" data-i="${i}" title="Fix parsed data">✎</button><br>
-        <button class="ghost" data-act="dive" data-id="${esc(w.id)}" title="Deep dive">🔍</button></td>
+      <td><div class="move"><button class="icon" data-act="edit" data-i="${i}" aria-label="Fix what was read for ${esc(w.name)}" title="Fix what was read">${ICON.edit}</button>
+        <button class="icon" data-act="dive" data-id="${esc(w.id)}" aria-label="Deep dive on ${esc(w.name)}" title="Deep dive">${ICON.dive}</button></div></td>
     </tr>`;
   });
   wrap.innerHTML = html + "</tbody></table>";
@@ -741,12 +845,12 @@ function pairHtml(a, b) {
   const r = compare(a, b);
   const agrees = r.winner === a, disagree = r.winner && r.winner === b;
   const verdict = !r.winner ? "Toss-up" : `Criteria favor ${esc(r.winner.name)}`;
-  const tag = !r.winner ? "" : agrees ? ' <span class="chip good">matches board</span>' : ' <span class="chip bad">board disagrees</span>';
+  const tag = !r.winner ? "" : agrees ? ' <span class="chip good">agrees with board</span>' : ' <span class="chip bad">board disagrees</span>';
   return `<div class="pair ${disagree ? "disagree" : ""}">
-    <div>#${a.boardRank} <b>${esc(a.name)}</b> vs #${b.boardRank} <b>${esc(b.name)}</b></div>
-    <div class="verdict">${verdict}${r.basis ? ` <span class="hint">(${esc(r.basis)})</span>` : ""}${tag}</div>
+    <div class="who">#${a.boardRank} <b>${esc(a.name)}</b> <span class="muted">over</span> #${b.boardRank} <b>${esc(b.name)}</b></div>
+    <div class="actions"><button class="small secondary" data-act="cmp" data-a="${esc(a.id)}" data-b="${esc(b.id)}">Compare</button></div>
+    <div class="verdict">${verdict}${r.basis ? ` <span class="muted">(${esc(r.basis.toLowerCase())})</span>` : ""}${tag}</div>
     <ul>${r.reasons.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
-    <button class="small secondary" style="margin-top:6px" data-act="cmp" data-a="${esc(a.id)}" data-b="${esc(b.id)}">Side by side</button>
   </div>`;
 }
 
@@ -772,23 +876,23 @@ function renderCompare() {
   const a = state.board.find(w => w.id === $("cmpA").value), b = state.board.find(w => w.id === $("cmpB").value);
   if (!a || !b || a === b) { $("compareWrap").innerHTML = '<p class="hint">Pick two different wrestlers.</p>'; return; }
   const r = compare(a, b);
-  let html = `<div class="crit" style="border-top:none"><div></div>
+  let html = `<div class="crit head"><div></div>
     <div><b>#${a.boardRank} ${esc(a.name)}</b><div class="team">${esc(a.team)}</div></div>
     <div><b>#${b.boardRank} ${esc(b.name)}</b><div class="team">${esc(b.team)}</div></div></div>`;
   let lastTier = null;
   for (const row of r.rows) {
-    if (row.tier && row.tier !== lastTier) { html += `<h3>${row.tier === "primary" ? "Primary" : "Secondary"}</h3>`; lastTier = row.tier; }
+    if (row.tier && row.tier !== lastTier) { html += `<h3>${row.tier === "primary" ? "Primary criteria" : "Secondary criteria"}</h3>`; lastTier = row.tier; }
     html += `<div class="crit"><div class="lbl">${esc(row.label)}</div>
       <div class="${row.edge === "a" ? "win" : ""}">${esc(row.a)}</div>
       <div class="${row.edge === "b" ? "win" : ""}">${esc(row.b)}</div></div>`;
   }
-  html += `<div class="pair" style="margin-top:14px"><div class="verdict">${r.winner ? "Criteria favor " + esc(r.winner.name) : "Toss-up"}
+  html += `<div class="verdict-box"><div class="verdict">${r.winner ? "Criteria favor " + esc(r.winner.name) : "Toss-up"}
     ${r.basis ? `<span class="hint">(${esc(r.basis)})</span>` : ""}</div>
     <ul>${r.reasons.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>
     ${compareProfilesHtml(a, b)}
-    <h3>Comments</h3><div class="side">
-    <div class="card"><b>${esc(a.name)}</b><div class="comment">${esc(a.comment)}</div></div>
-    <div class="card"><b>${esc(b.name)}</b><div class="comment">${esc(b.comment)}</div></div></div>`;
+    <h3>Rater comments</h3><div class="side">
+    <div><b>${esc(a.name)}</b><div class="comment">${esc(a.comment) || '<span class="none">No comment</span>'}</div></div>
+    <div><b>${esc(b.name)}</b><div class="comment">${esc(b.comment) || '<span class="none">No comment</span>'}</div></div></div>`;
   $("compareWrap").innerHTML = html;
 }
 
@@ -796,12 +900,12 @@ function compareProfilesHtml(a, b) {
   const pa = profileOf(a), pb = profileOf(b);
   if (!pa && !pb) return '<p class="hint" style="margin-top:12px">Attach FloWrestling results to both wrestlers in Deep dive to see their actual head-to-head and common opponents.</p>';
   if (!pa || !pb) return `<p class="hint" style="margin-top:12px">FloWrestling results are attached for ${esc((pa ? a : b).name)} only. Attach ${esc((pa ? b : a).name)}'s too to see common opponents.</p>`;
-  let html = "<h3>Head-to-head (FloWrestling)</h3>";
+  let html = "<h3>Head-to-head on FloWrestling</h3>";
   const h = profileMatchesVs(a, b);
   const h2 = profileMatchesVs(b, a).map(x => ({ ...x, result: x.result === "W" ? "L" : "W" }));
   const all = h.length ? h : h2;
   html += all.length ? all.map(x => `<div>${x.result === "W" ? '<span class="chip good">' + esc(a.name) + " won</span>" : '<span class="chip bad">' + esc(b.name) + " won</span>"}
-      ${esc(x.winType)} ${esc(x.score)} · ${esc(x.event)} ${esc(x.date)} · ${esc(x.round)}</div>`).join("") : '<p class="hint">They haven\'t wrestled in the pasted results.</p>';
+      ${esc(x.winType)} ${esc(x.score)}, ${esc(x.round)} <span class="muted">at ${esc(x.event)}, ${esc(x.date)}</span></div>`).join("") : '<p class="hint">They haven\'t wrestled in the pasted results.</p>';
   const co = commonOpponents(a, b);
   html += `<h3>Common opponents (${co.length})</h3>`;
   if (!co.length) return html + '<p class="hint">None in the pasted results.</p>';
@@ -834,28 +938,28 @@ function renderDive() {
   if (!p) { wrap.innerHTML = `<p class="hint">No FloWrestling results attached for ${esc(w.name)} yet.</p>`; return; }
   const s = profileSummary(p.parsed);
   const pct = n => Math.round(n * 100) + "%";
-  let html = `<div class="row" style="gap:28px; margin-bottom:6px">
-    <div><div class="hint">Record (pasted)</div><div class="rank">${s.w}-${s.l}</div></div>
-    <div><div class="hint">Contested</div><div class="rank">${s.contestedW}-${s.contestedL}</div></div>
-    <div><div class="hint">Bonus-point wins</div><div class="rank">${s.bonus} <span class="hint">(${pct(s.bonusRate)})</span></div></div>
-    <div><div class="hint">Weights</div><div class="rank">${esc(s.weights.join(", ") || "-")}</div></div>
-    <div><div class="hint">Attached</div><div>${new Date(p.pastedAt).toLocaleDateString()}</div></div></div>`;
+  let html = `<div class="stats">
+    <div class="stat"><div class="v">${s.w}-${s.l}</div><div class="k">Record in pasted results</div></div>
+    <div class="stat"><div class="v">${s.contestedW}-${s.contestedL}</div><div class="k">Contested matches</div></div>
+    <div class="stat"><div class="v">${pct(s.bonusRate)}</div><div class="k">Wins with bonus points (${s.bonus})</div></div>
+    <div class="stat"><div class="v">${esc(s.weights.join(", ") || "-")}</div><div class="k">Weight</div></div></div>
+    <p class="hint">Results attached ${new Date(p.pastedAt).toLocaleDateString()}.</p>`;
   html += `<div>${Object.entries(s.byType).map(([t, n]) => `<span class="chip">${esc(WT_NAMES[t] || t)}: ${n}</span>`).join("")}</div>`;
 
   // vs the board
   const vsBoard = state.board.filter(o => o !== w).flatMap(o => profileMatchesVs(w, o).map(x => ({ o, x })));
   html += `<h3>Against wrestlers on this board</h3>` + (vsBoard.length ? vsBoard.map(({ o, x }) =>
-    `<div><span class="chip ${x.result === "W" ? "good" : "bad"}">${esc(fmtMatch(x))}</span> vs #${o.boardRank} ${esc(o.name)} · ${esc(x.event)} · ${esc(x.round)}</div>`).join("")
+    `<div class="line"><span class="chip ${x.result === "W" ? "good" : "bad"}">${esc(fmtMatch(x))}</span> vs #${o.boardRank} ${esc(o.name)} <span class="muted">${esc(x.round)}, ${esc(x.event)}</span></div>`).join("")
     : '<p class="hint">No matches against anyone on the current board.</p>');
 
   // rater comment check
   const checks = verifyComment(w);
   if (checks.length) {
     html += `<h3>Rater's comment vs. results</h3>` + checks.map(c => {
-      if (c.kind === "common") return `<div><span class="chip">not checked</span> ${esc(c.claim)} <span class="hint">(common-opponent claims need the other wrestler's results)</span></div>`;
-      if (c.found) return `<div><span class="chip good">confirmed</span> ${esc(c.claim)}: ${esc(fmtMatch(c.found))}, ${esc(c.found.event)}</div>`;
-      if (c.contradicts) return `<div><span class="chip bad">contradicted</span> ${esc(c.claim)}: results show ${esc(fmtMatch(c.contradicts))}, ${esc(c.contradicts.event)}</div>`;
-      return `<div><span class="chip warn">not found</span> ${esc(c.claim)} <span class="hint">(maybe outside the seasons pasted)</span></div>`;
+      if (c.kind === "common") return `<div class="line"><span class="chip">not checked</span> ${esc(c.claim)} <span class="hint">(common-opponent claims need the other wrestler's results)</span></div>`;
+      if (c.found) return `<div class="line"><span class="chip good">confirmed</span> ${esc(c.claim)}: ${esc(fmtMatch(c.found))}, ${esc(c.found.event)}</div>`;
+      if (c.contradicts) return `<div class="line"><span class="chip bad">contradicted</span> ${esc(c.claim)}: results show ${esc(fmtMatch(c.contradicts))}, ${esc(c.contradicts.event)}</div>`;
+      return `<div class="line"><span class="chip warn">not found</span> ${esc(c.claim)} <span class="hint">(maybe outside the seasons pasted)</span></div>`;
     }).join("");
   }
 
@@ -864,13 +968,13 @@ function renderDive() {
   for (const e of s.events) {
     html += `<tr><td>${esc(e.name)}${e.nationals ? ' <span class="chip gold">Nationals</span>' : ""}</td><td>${esc(e.date)}</td><td>${esc(e.record)}</td>
       <td>${e.finish ? esc(ordinal(e.finish)) : '<span class="none">-</span>'}</td>
-      <td>${e.matches.map(x => `<div><span class="chip ${x.result === "W" ? "good" : "bad"}">${esc(fmtMatch(x))}</span> ${esc(x.opponent)} <span class="team">${esc(x.oppTeam)} · ${esc(x.round)}</span></div>`).join("")}</td></tr>`;
+      <td>${e.matches.map(x => `<div><span class="chip ${x.result === "W" ? "good" : "bad"}">${esc(fmtMatch(x))}</span> ${esc(x.opponent)} <span class="team">${esc(x.oppTeam)}, ${esc(x.round)}</span></div>`).join("")}</td></tr>`;
   }
   html += "</tbody></table>";
 
   // losses
   html += `<h3>Losses</h3>` + (s.losses.length ? s.losses.map(x =>
-    `<div><span class="chip ${NON_CONTEST.has(x.winType) ? "warn" : "bad"}">${esc(fmtMatch(x))}</span> ${esc(x.opponent)} <span class="team">${esc(x.oppTeam)}</span> · ${esc(x.event)}${NON_CONTEST.has(x.winType) ? ' <span class="hint">(not contested)</span>' : ""}</div>`).join("")
+    `<div><span class="chip ${NON_CONTEST.has(x.winType) ? "warn" : "bad"}">${esc(fmtMatch(x))}</span> ${esc(x.opponent)} <span class="team">${esc(x.oppTeam)}, ${esc(x.event)}</span>${NON_CONTEST.has(x.winType) ? ' <span class="hint">(not contested)</span>' : ""}</div>`).join("")
     : '<p class="hint">No losses in the pasted results.</p>');
   if (p.parsed.unparsed && p.parsed.unparsed.length) html += `<h3>Lines that couldn't be read (${p.parsed.unparsed.length})</h3>` +
     p.parsed.unparsed.map(l => `<div class="comment">${esc(l)}</div>`).join("");
@@ -882,7 +986,7 @@ function snapshotsFor(weight) { return (loadStore().snapshots[weight] || []); }
 function renderChanges() {
   const snaps = snapshotsFor(state.weight);
   const sel = $("changesBase"), cur = sel.value;
-  sel.innerHTML = snaps.map((s, i) => `<option value="${i}">${esc(s.label || "Untitled")} · ${new Date(s.savedAt).toLocaleDateString()}</option>`).reverse().join("");
+  sel.innerHTML = snaps.map((s, i) => `<option value="${i}">${esc(s.label || "Untitled")}, ${new Date(s.savedAt).toLocaleDateString()}</option>`).reverse().join("");
   if (cur && snaps[cur]) sel.value = cur;
   const wrap = $("changesWrap");
   if (!snaps.length) { wrap.innerHTML = `<p class="hint">No saved snapshots for ${esc(state.weight)} lbs yet. Save one from the Board tab, then next week paste the new board to see what changed.</p>`; return; }
@@ -984,18 +1088,24 @@ NAIA - Cascade Ranking - 1
 Comments: Ranked #9. 18-4. Pacific Classic Champ. lost to Calloway. 2025 NAIA AA 7th
 Points: 20.0`;
 
+$("weightStrip").addEventListener("click", e => {
+  const b = e.target.closest("[data-weight]"); if (!b) return;
+  state.weight = b.dataset.weight; $("weight").value = state.weight; persistWorking(); renderAll();
+});
+$("newPasteBtn").addEventListener("click", () => { pasting = true; updatePastePanel(); $("paste").focus(); });
+$("cancelPasteBtn").addEventListener("click", () => { pasting = false; updatePastePanel(); });
 $("weight").innerHTML = WEIGHTS.map(w => `<option value="${w}">${w}</option>`).join("");
 $("weight").addEventListener("change", e => { state.weight = e.target.value; persistWorking(); renderAll(); });
 $("snapLabel").addEventListener("input", e => { state.label = e.target.value; persistWorking(); });
 
 $("parseBtn").addEventListener("click", () => {
   const txt = $("paste").value;
-  if (!txt.trim()) { alertMsg("Paste the board first."); return; }
+  if (!txt.trim()) { alertMsg("Paste the board into the box first."); return; }
   const b = parseBoard(txt);
-  if (!b.length) { alertMsg("Couldn't find any wrestlers. Make sure the copy includes the rank column (1st, 2nd, ...)."); return; }
-  state.board = b; state.editing = null;
+  if (!b.length) { alertMsg("No wrestlers found. Make sure the copied text includes the Rank column (1st, 2nd, 3rd)."); return; }
+  state.board = b; state.editing = null; pasting = false; $("paste").value = "";
   const noComment = b.filter(w => !w.comment).length;
-  alertMsg(`Parsed ${b.length} wrestlers${noComment ? `, ${noComment} with no comment` : ""}.`);
+  alertMsg(noComment ? `${noComment} wrestler${noComment > 1 ? "s have" : " has"} no rater comment.` : "");
   persistWorking(); renderAll(); showTab("board");
 });
 const SAMPLE_PROFILES = {
@@ -1030,7 +1140,7 @@ $("sampleBtn").addEventListener("click", () => {
 
 $("toggleComments").addEventListener("click", () => {
   state.showComments = !state.showComments;
-  $("toggleComments").textContent = state.showComments ? "Hide comments" : "Show comments";
+  $("toggleComments").textContent = state.showComments ? "Hide rater comments" : "Show rater comments";
   renderBoard();
 });
 
