@@ -101,6 +101,7 @@
     <button class="tab" data-tab="flags">Flags <span class="count hidden" id="flagCount"></span></button>
     <button class="tab" data-tab="pairs">Pair check</button>
     <button class="tab" data-tab="compare">Compare two</button>
+    <button class="tab" data-tab="dive">Deep dive</button>
     <button class="tab" data-tab="changes">Changes</button>
     <button class="tab" data-tab="saved">Saved &amp; backup</button>
   </nav>
@@ -142,6 +143,24 @@
       <label>Wrestler B <select id="cmpB"></select></label>
     </div>
     <div id="compareWrap"></div>
+  </section>
+
+  <!-- DEEP DIVE -->
+  <section class="card tabpane hidden" id="tab-dive">
+    <h2>Deep dive</h2>
+    <p class="hint">Open the wrestler's FloWrestling profile, select the results (from "Results" down through the last match), copy, and paste below.
+      The results get attached to that wrestler and are used in flags, pair checks and comparisons.</p>
+    <div class="row" style="margin-bottom:10px">
+      <label>Wrestler <select id="diveWho"></select></label>
+      <a id="floLink" href="#" target="_blank" rel="noopener" class="hint" style="padding-bottom:8px">Find on FloWrestling ↗</a>
+    </div>
+    <textarea id="divePaste" placeholder="Results&#10;Lucha Open  Nov 21, 2026  2-2 Record&#10;W/L  Opponent  Win Type  Score  Round  Weight&#10;..."></textarea>
+    <div class="row" style="margin-top:10px">
+      <button id="diveParseBtn">Attach results</button>
+      <button class="secondary" id="diveClearBtn">Remove pasted results</button>
+      <span class="hint" id="diveMsg"></span>
+    </div>
+    <div id="diveWrap" style="margin-top:14px"></div>
   </section>
 
   <!-- CHANGES -->
@@ -335,6 +354,11 @@ function beat(a, b) {
   // did a beat b, according to either wrestler's comment?
   if (a.h2hWins.some(o => findOnBoard([b], o.name, o.school))) return true;
   if (b.losses.some(l => findOnBoard([a], l))) return true;
+  // pasted FloWrestling results, if any
+  if (typeof profileMatchesVs === "function") {
+    if (profileMatchesVs(a, b).some(x => x.result === "W" && !NON_CONTEST.has(x.winType))) return true;
+    if (profileMatchesVs(b, a).some(x => x.result === "L" && !NON_CONTEST.has(x.winType))) return true;
+  }
   return false;
 }
 
@@ -464,6 +488,142 @@ function parseNatList(s) {
   }).filter(e => e.year);
 }
 function fmtNatEdit(list) { return list.map(e => `${e.year} ${e.label}`).join(", "); }
+
+// ================================================= FloWrestling profile paste
+// Handles three shapes of the same table:
+//   markdown-ish:  L[Amad Soufi](https://...)MBUDEC3-8Cons. Round 4285
+//   tab-separated: L <tab> Amad Soufi <tab> MBU <tab> DEC <tab> 3-8 <tab> Cons. Round 4 <tab> 285
+//   plain run-on:  LAmad SoufiMBUDEC3-8Cons. Round 4285
+const WIN_TYPES = ["SV-1", "SV-2", "TB-1", "TB-2", "UTB", "DEC", "MFF", "DFF", "FALL", "INJ", "FOR", "SV", "TB", "MD", "TF", "FF", "DQ", "NC", "F"];
+const WT_ALT = WIN_TYPES.map(t => t.replace("-", "\\-")).join("|");
+const SCORE = String.raw`\d{1,2}-\d{1,2}(?:\s*\d{1,2}:\d{2})?|\d{1,2}:\d{2}`;
+const REST_RE = new RegExp(String.raw`^([A-Z][A-Z0-9&.]*?)(${WT_ALT})\s*(${SCORE})?\s*((?:[A-Z][a-z]|\d|---).*?)?\s*(\d{3})?\s*(?:Watch|Replay)?$`);
+const EVENT_RE = /^(.+?)\s*((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}(?:\s*-\s*\d{1,2})?,\s*\d{4})\s*(\d+-\d+)\s*Record\s*$/;
+const NON_CONTEST = new Set(["FF", "MFF", "DFF", "INJ", "FOR", "DQ", "NC"]);
+const BONUS = new Set(["F", "FALL", "TF", "MD"]);
+
+function normName(s) { return String(s || "").toLowerCase().replace(/[^a-z\s'-]/g, "").replace(/\s+/g, " ").trim(); }
+
+function parseFloProfile(text) {
+  const events = [], matches = [], unparsed = [];
+  let ev = { name: "(no event header)", date: "", record: "" };
+  for (let raw of text.replace(/\r/g, "").split("\n")) {
+    let line = raw.replace(/ /g, " ").trim();
+    if (!line || /^results$/i.test(line) || /^W\/L/i.test(line)) continue;
+    const linkless = line.replace(/\[([^\]]+)\]\([^)]*\)/g, "\u0001$1\u0002");
+
+    // event header
+    const evLine = linkless.replace(/[\u0001\u0002]/g, "").replace(/\t+/g, " ");
+    const em = evLine.match(EVENT_RE);
+    if (em && !/^[WL]\u0001/.test(linkless)) {
+      ev = { name: em[1].trim(), date: em[2].replace(/\s+/g, " "), record: em[3] };
+      events.push(ev);
+      continue;
+    }
+
+    let m = null;
+    if (line.includes("\t")) {
+      const c = line.split("\t").map(x => x.trim());
+      if (/^[WL]$/.test(c[0]) && c.length >= 6) {
+        m = { result: c[0], opponent: c[1], oppTeam: c[2], winType: (c[3] || "").toUpperCase(), score: c[4] || "", round: c[5] || "", weight: c[6] || "" };
+      }
+    } else {
+      let head = null;
+      const lm = linkless.match(/^([WL])\u0001(.+?)\u0002(.*)$/);
+      if (lm) head = { result: lm[1], opponent: lm[2].trim(), rest: lm[3] };
+      else {
+        const pm = line.match(/^([WL])([A-Z][^\t]*?[a-z.'’)])([A-Z][A-Z0-9&.]*(?:[A-Z][a-z]|\d|---).*)$/);
+        if (pm) head = { result: pm[1], opponent: pm[2].trim(), rest: pm[3] };
+      }
+      if (head) {
+        const r = head.rest.trim().match(REST_RE);
+        if (r) m = { result: head.result, opponent: head.opponent, oppTeam: r[1], winType: r[2], score: (r[3] || "").trim(), round: (r[4] || "").trim(), weight: r[5] || "" };
+      }
+    }
+    if (m) {
+      m.score = m.score.replace(/^(\d{1,2}-\d{1,2})(\d{1,2}:\d{2})$/, "$1 $2");
+      matches.push({ ...m, event: ev.name, date: ev.date });
+    }
+    else if (/^[WL]/.test(line)) unparsed.push(line);
+  }
+  return { events, matches, unparsed };
+}
+
+function placeFromRound(round, result) {
+  const m = String(round).match(/(\d+)(?:st|nd|rd|th)\s+Place/i);
+  if (m) { const p = +m[1]; return result === "W" ? p : p + 1; }
+  if (/^final/i.test(round) || /championship\s+final/i.test(round)) return result === "W" ? 1 : 2;
+  return null;
+}
+
+function profileSummary(p) {
+  const ms = p.matches;
+  const wins = ms.filter(x => x.result === "W"), losses = ms.filter(x => x.result === "L");
+  const contestedW = wins.filter(x => !NON_CONTEST.has(x.winType));
+  const contestedL = losses.filter(x => !NON_CONTEST.has(x.winType));
+  const byType = {};
+  for (const x of wins) byType[x.winType] = (byType[x.winType] || 0) + 1;
+  const bonus = contestedW.filter(x => BONUS.has(x.winType)).length;
+  const events = p.events.map(e => {
+    const em = ms.filter(x => x.event === e.name && x.date === e.date);
+    let finish = null;
+    for (const x of em) { const pl = placeFromRound(x.round, x.result); if (pl) finish = pl; }
+    return { ...e, matches: em, finish, nationals: /NAIA\s+National/i.test(e.name) };
+  });
+  return {
+    total: ms.length, w: wins.length, l: losses.length,
+    contestedW: contestedW.length, contestedL: contestedL.length,
+    byType, bonus, bonusRate: contestedW.length ? bonus / contestedW.length : 0,
+    events, losses, weights: [...new Set(ms.map(x => x.weight).filter(Boolean))],
+    recent: ms.slice(0, 10),
+  };
+}
+
+// profiles: { [normName]: {name, parsed} }, set by the UI
+let PROFILES = {};
+function profileOf(w) { return PROFILES[normName(w.name)] || null; }
+function sameWrestler(oppName, w) {
+  const a = normName(oppName), b = normName(w.name);
+  if (a === b) return true;
+  const pa = a.split(" "), pb = b.split(" ");   // "E. Potter" vs "Evan Potter"
+  return pa[pa.length - 1] === pb[pb.length - 1] && pa[0][0] === pb[0][0] && (pa[0].length <= 2 || pb[0].length <= 2);
+}
+function profileMatchesVs(w, other) {
+  const p = profileOf(w);
+  return p ? p.parsed.matches.filter(x => sameWrestler(x.opponent, other)) : [];
+}
+
+function verifyComment(w) {
+  const p = profileOf(w);
+  if (!p) return [];
+  return [...w.h2hWins.map(o => ({ o, kind: "win" })), ...w.commonWins.map(o => ({ o, kind: "common" }))].map(({ o, kind }) => {
+    const hit = p.parsed.matches.find(x => lastName(x.opponent) === lastName(o.name));
+    return { claim: `${kind === "common" ? "Common over" : "Win over"} #${o.rank ?? "?"} ${o.name}`, kind,
+             found: kind === "win" ? (hit && hit.result === "W" ? hit : null) : null,
+             contradicts: kind === "win" && hit && hit.result === "L" ? hit : null };
+  });
+}
+
+function commonOpponents(a, b) {
+  const pa = profileOf(a), pb = profileOf(b);
+  if (!pa || !pb) return null;
+  const out = [];
+  const byName = new Map();
+  for (const x of pa.parsed.matches) {
+    if (sameWrestler(x.opponent, b)) continue;
+    const k = normName(x.opponent);
+    (byName.get(k) || byName.set(k, []).get(k)).push(x);
+  }
+  const seen = new Set();
+  for (const y of pb.parsed.matches) {
+    const k = normName(y.opponent);
+    if (!byName.has(k) || sameWrestler(y.opponent, a) || seen.has(k)) continue;
+    seen.add(k);
+    out.push({ opponent: y.opponent, team: y.oppTeam, a: byName.get(k), b: pb.parsed.matches.filter(z => normName(z.opponent) === k) });
+  }
+  return out;
+}
+function fmtMatch(x) { return `${x.result} ${x.winType}${x.score ? " " + x.score : ""}`; }
 // ---CORE-END---
 
 // ================================================================ UI
@@ -475,8 +635,11 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 let state = { board: [], weight: "125", label: "", showComments: false, editing: null };
 
 function loadStore() {
-  try { return JSON.parse(localStorage.getItem(STORE_KEY)) || { snapshots: {}, working: null }; }
-  catch { return { snapshots: {}, working: null }; }
+  let s;
+  try { s = JSON.parse(localStorage.getItem(STORE_KEY)); } catch { s = null; }
+  s = s || {};
+  s.snapshots ||= {}; s.profiles ||= {};
+  return s;
 }
 function saveStore(s) {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(s)); return true; }
@@ -491,7 +654,13 @@ function persistWorking() {
 
 function renumber() { state.board.forEach((w, i) => w.boardRank = i + 1); }
 
+function floSearchUrl(name) {
+  return "https://www.google.com/search?q=" + encodeURIComponent(`site:flowrestling.org/people "${name}"`);
+}
+
 function renderAll() {
+  PROFILES = loadStore().profiles;
+  renderDiveSelector(); renderDive();
   renderBoard(); renderFlags(); renderPairs(); renderCompareSelectors(); renderCompare(); renderChanges(); renderSaved();
   $("boardMeta").textContent = state.board.length ? `· ${state.weight} lbs · ${state.board.length} wrestlers` : "";
 }
@@ -542,7 +711,7 @@ function renderBoard() {
         <button class="ghost" data-act="down" data-i="${i}" ${i === state.board.length - 1 ? "disabled" : ""} title="Move down">▼</button>
       </td>
       <td class="rank">${w.boardRank}${w.boardRank !== w.order ? `<div class="team">was ${w.order}</div>` : ""}</td>
-      <td><div class="name">${esc(w.name)}</div><div class="team">${esc(w.team)}</div>
+      <td><div class="name">${esc(w.name)}${profileOf(w) ? ' <span class="chip good" title="FloWrestling results attached">Flo</span>' : ""}</div><div class="team">${esc(w.team)}</div>
           <div class="team">${esc(conf)}${prev}</div>
           ${state.showComments ? `<div class="comment">${esc(w.comment)}</div>` : ""}</td>
       <td>${w.nationals.length ? w.nationals.map(natChip).join("") : '<span class="none">none</span>'}</td>
@@ -551,7 +720,8 @@ function renderBoard() {
       <td>${chips(w.losses, "bad")}</td>
       <td>${chips(w.tournaments, "")}</td>
       <td>${chips(w.records, "")}</td>
-      <td><button class="ghost" data-act="edit" data-i="${i}" title="Fix parsed data">✎</button></td>
+      <td style="white-space:nowrap"><button class="ghost" data-act="edit" data-i="${i}" title="Fix parsed data">✎</button><br>
+        <button class="ghost" data-act="dive" data-id="${esc(w.id)}" title="Deep dive">🔍</button></td>
     </tr>`;
   });
   wrap.innerHTML = html + "</tbody></table>";
@@ -615,10 +785,96 @@ function renderCompare() {
   html += `<div class="pair" style="margin-top:14px"><div class="verdict">${r.winner ? "Criteria favor " + esc(r.winner.name) : "Toss-up"}
     ${r.basis ? `<span class="hint">(${esc(r.basis)})</span>` : ""}</div>
     <ul>${r.reasons.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>
+    ${compareProfilesHtml(a, b)}
     <h3>Comments</h3><div class="side">
     <div class="card"><b>${esc(a.name)}</b><div class="comment">${esc(a.comment)}</div></div>
     <div class="card"><b>${esc(b.name)}</b><div class="comment">${esc(b.comment)}</div></div></div>`;
   $("compareWrap").innerHTML = html;
+}
+
+function compareProfilesHtml(a, b) {
+  const pa = profileOf(a), pb = profileOf(b);
+  if (!pa && !pb) return '<p class="hint" style="margin-top:12px">Attach FloWrestling results to both wrestlers in Deep dive to see their actual head-to-head and common opponents.</p>';
+  if (!pa || !pb) return `<p class="hint" style="margin-top:12px">FloWrestling results are attached for ${esc((pa ? a : b).name)} only. Attach ${esc((pa ? b : a).name)}'s too to see common opponents.</p>`;
+  let html = "<h3>Head-to-head (FloWrestling)</h3>";
+  const h = profileMatchesVs(a, b);
+  const h2 = profileMatchesVs(b, a).map(x => ({ ...x, result: x.result === "W" ? "L" : "W" }));
+  const all = h.length ? h : h2;
+  html += all.length ? all.map(x => `<div>${x.result === "W" ? '<span class="chip good">' + esc(a.name) + " won</span>" : '<span class="chip bad">' + esc(b.name) + " won</span>"}
+      ${esc(x.winType)} ${esc(x.score)} · ${esc(x.event)} ${esc(x.date)} · ${esc(x.round)}</div>`).join("") : '<p class="hint">They haven\'t wrestled in the pasted results.</p>';
+  const co = commonOpponents(a, b);
+  html += `<h3>Common opponents (${co.length})</h3>`;
+  if (!co.length) return html + '<p class="hint">None in the pasted results.</p>';
+  html += `<table><thead><tr><th>Opponent</th><th>${esc(a.name)}</th><th>${esc(b.name)}</th></tr></thead><tbody>`;
+  for (const c of co) {
+    const cell = list => list.map(x => `<span class="chip ${x.result === "W" ? "good" : "bad"}">${esc(fmtMatch(x))}</span>`).join("");
+    html += `<tr><td>${esc(c.opponent)} <span class="team">${esc(c.team)}</span></td><td>${cell(c.a)}</td><td>${cell(c.b)}</td></tr>`;
+  }
+  return html + "</tbody></table>";
+}
+
+function renderDiveSelector() {
+  const sel = $("diveWho"), cur = sel.value;
+  sel.innerHTML = state.board.map(w => `<option value="${esc(w.id)}">#${w.boardRank} ${esc(w.name)}${profileOf(w) ? " ✓" : ""}</option>`).join("");
+  if (state.board.some(w => w.id === cur)) sel.value = cur;
+  const w = state.board.find(x => x.id === sel.value);
+  $("floLink").href = w ? floSearchUrl(w.name) : "#";
+  $("floLink").classList.toggle("hidden", !w);
+}
+
+const WT_NAMES = { F: "Fall", FALL: "Fall", TF: "Tech fall", MD: "Major", DEC: "Decision", SV: "Sudden victory", "SV-1": "Sudden victory", "SV-2": "Sudden victory",
+  TB: "Tiebreaker", "TB-1": "Tiebreaker", "TB-2": "Tiebreaker", UTB: "Ultimate TB", FF: "Forfeit", MFF: "Medical forfeit", DFF: "Forfeit", INJ: "Injury default", FOR: "Forfeit", DQ: "DQ", NC: "No contest" };
+
+function renderDive() {
+  const wrap = $("diveWrap");
+  if (!state.board.length) { wrap.innerHTML = '<p class="hint">Parse a board first, then pick a wrestler.</p>'; return; }
+  const w = state.board.find(x => x.id === $("diveWho").value);
+  if (!w) { wrap.innerHTML = ""; return; }
+  const p = profileOf(w);
+  if (!p) { wrap.innerHTML = `<p class="hint">No FloWrestling results attached for ${esc(w.name)} yet.</p>`; return; }
+  const s = profileSummary(p.parsed);
+  const pct = n => Math.round(n * 100) + "%";
+  let html = `<div class="row" style="gap:28px; margin-bottom:6px">
+    <div><div class="hint">Record (pasted)</div><div class="rank">${s.w}-${s.l}</div></div>
+    <div><div class="hint">Contested</div><div class="rank">${s.contestedW}-${s.contestedL}</div></div>
+    <div><div class="hint">Bonus-point wins</div><div class="rank">${s.bonus} <span class="hint">(${pct(s.bonusRate)})</span></div></div>
+    <div><div class="hint">Weights</div><div class="rank">${esc(s.weights.join(", ") || "-")}</div></div>
+    <div><div class="hint">Attached</div><div>${new Date(p.pastedAt).toLocaleDateString()}</div></div></div>`;
+  html += `<div>${Object.entries(s.byType).map(([t, n]) => `<span class="chip">${esc(WT_NAMES[t] || t)}: ${n}</span>`).join("")}</div>`;
+
+  // vs the board
+  const vsBoard = state.board.filter(o => o !== w).flatMap(o => profileMatchesVs(w, o).map(x => ({ o, x })));
+  html += `<h3>Against wrestlers on this board</h3>` + (vsBoard.length ? vsBoard.map(({ o, x }) =>
+    `<div><span class="chip ${x.result === "W" ? "good" : "bad"}">${esc(fmtMatch(x))}</span> vs #${o.boardRank} ${esc(o.name)} · ${esc(x.event)} · ${esc(x.round)}</div>`).join("")
+    : '<p class="hint">No matches against anyone on the current board.</p>');
+
+  // rater comment check
+  const checks = verifyComment(w);
+  if (checks.length) {
+    html += `<h3>Rater's comment vs. results</h3>` + checks.map(c => {
+      if (c.kind === "common") return `<div><span class="chip">not checked</span> ${esc(c.claim)} <span class="hint">(common-opponent claims need the other wrestler's results)</span></div>`;
+      if (c.found) return `<div><span class="chip good">confirmed</span> ${esc(c.claim)}: ${esc(fmtMatch(c.found))}, ${esc(c.found.event)}</div>`;
+      if (c.contradicts) return `<div><span class="chip bad">contradicted</span> ${esc(c.claim)}: results show ${esc(fmtMatch(c.contradicts))}, ${esc(c.contradicts.event)}</div>`;
+      return `<div><span class="chip warn">not found</span> ${esc(c.claim)} <span class="hint">(maybe outside the seasons pasted)</span></div>`;
+    }).join("");
+  }
+
+  // events
+  html += `<h3>Events</h3><table><thead><tr><th>Event</th><th>Date</th><th>Record</th><th>Finish</th><th>Matches</th></tr></thead><tbody>`;
+  for (const e of s.events) {
+    html += `<tr><td>${esc(e.name)}${e.nationals ? ' <span class="chip gold">Nationals</span>' : ""}</td><td>${esc(e.date)}</td><td>${esc(e.record)}</td>
+      <td>${e.finish ? esc(ordinal(e.finish)) : '<span class="none">-</span>'}</td>
+      <td>${e.matches.map(x => `<div><span class="chip ${x.result === "W" ? "good" : "bad"}">${esc(fmtMatch(x))}</span> ${esc(x.opponent)} <span class="team">${esc(x.oppTeam)} · ${esc(x.round)}</span></div>`).join("")}</td></tr>`;
+  }
+  html += "</tbody></table>";
+
+  // losses
+  html += `<h3>Losses</h3>` + (s.losses.length ? s.losses.map(x =>
+    `<div><span class="chip ${NON_CONTEST.has(x.winType) ? "warn" : "bad"}">${esc(fmtMatch(x))}</span> ${esc(x.opponent)} <span class="team">${esc(x.oppTeam)}</span> · ${esc(x.event)}${NON_CONTEST.has(x.winType) ? ' <span class="hint">(not contested)</span>' : ""}</div>`).join("")
+    : '<p class="hint">No losses in the pasted results.</p>');
+  if (p.parsed.unparsed && p.parsed.unparsed.length) html += `<h3>Lines that couldn't be read (${p.parsed.unparsed.length})</h3>` +
+    p.parsed.unparsed.map(l => `<div class="comment">${esc(l)}</div>`).join("");
+  wrap.innerHTML = html;
 }
 
 function snapshotsFor(weight) { return (loadStore().snapshots[weight] || []); }
@@ -692,7 +948,7 @@ NAIA Men; NAIA - Heart
 View Matches
 2
 NAIA - Heart of America Ranking - 1
-Comments: Ranked #3 Win over #15 Bellamy (Hill Country) Valley Open finalist. lost to Northern State. 3rd 2026 NAIA Championship
+Comments: Ranked #3 Win over #15 Bellamy (Hill Country) Valley Open Champ. lost to Northern State. 3rd 2026 NAIA Championship
 Points: 20.0
 3
 
@@ -742,7 +998,35 @@ $("parseBtn").addEventListener("click", () => {
   alertMsg(`Parsed ${b.length} wrestlers${noComment ? `, ${noComment} with no comment` : ""}.`);
   persistWorking(); renderAll(); showTab("board");
 });
-$("sampleBtn").addEventListener("click", () => { $("paste").value = SAMPLE; $("parseBtn").click(); });
+const SAMPLE_PROFILES = {
+  "Wes Calloway": `Results
+Harbor Open	Nov 22, 2026	4-0 Record
+W/L	Opponent	Win Type	Score	Round	Weight
+W	Ben Ruiz	SUMM	DEC	5-3	1st Place Match	174
+W	Cole Hartley	NWST	SV-1	4-2	Semifinal	174
+W	Jake Pruitt	PLNS	MD	13-4	Quarterfinal	174
+W	Sam Ortega	DSRT	F	2:11	Champ. Round 1	174
+Valley Open	Nov 8, 2026	3-1 Record
+W/L	Opponent	Win Type	Score	Round	Weight
+W	Luke Lindqvist	NRTH	DEC	7-6	3rd Place Match	174
+L	Dante Okafor	RVAL	DEC	2-4	Semifinal	174
+W	Theo Vance	LKVW	TF	18-3 4:40	Quarterfinal	174
+W	Eli Brandt	CPST	F	1:52	Champ. Round 1	174`,
+  "Dante Okafor": `Results
+Valley Open	Nov 8, 2026	4-0 Record
+W/L	Opponent	Win Type	Score	Round	Weight
+W	Marco Diaz	HCTY	DEC	3-1	1st Place Match	174
+W	Wes Calloway	GULF	DEC	4-2	Semifinal	174
+W	Jake Pruitt	PLNS	DEC	6-5	Quarterfinal	174
+W	Nate Bellamy	HCTY	MD	11-2	Champ. Round 1	174`,
+};
+$("sampleBtn").addEventListener("click", () => {
+  $("paste").value = SAMPLE; $("parseBtn").click();
+  const s = loadStore();
+  for (const [name, txt] of Object.entries(SAMPLE_PROFILES))
+    s.profiles[normName(name)] = { name, pastedAt: Date.now(), parsed: parseFloProfile(txt), sample: true };
+  saveStore(s); renderAll();
+});
 
 $("toggleComments").addEventListener("click", () => {
   state.showComments = !state.showComments;
@@ -775,6 +1059,7 @@ document.body.addEventListener("click", e => {
     w.edited = true; state.editing = null;
   }
   else if (act === "reparse") { Object.assign(b[i], extractEvidence(b[i].comment)); state.editing = null; }
+  else if (act === "dive") { $("diveWho").value = t.dataset.id; renderDiveSelector(); renderDive(); showTab("dive"); return; }
   else if (act === "cmp") { $("cmpA").value = t.dataset.a; $("cmpB").value = t.dataset.b; renderCompare(); showTab("compare"); return; }
   else if (act === "loadSnap") {
     const snap = loadStore().snapshots[t.dataset.w][i];
@@ -791,6 +1076,26 @@ document.body.addEventListener("click", e => {
 });
 
 $("cmpA").addEventListener("change", renderCompare);
+$("diveWho").addEventListener("change", () => { renderDiveSelector(); renderDive(); $("diveMsg").textContent = ""; });
+$("diveParseBtn").addEventListener("click", () => {
+  const w = state.board.find(x => x.id === $("diveWho").value);
+  if (!w) { $("diveMsg").textContent = "Pick a wrestler first."; return; }
+  const parsed = parseFloProfile($("divePaste").value);
+  if (!parsed.matches.length) { $("diveMsg").textContent = "Couldn't find any match rows. Copy from the \"Results\" heading down through the matches."; return; }
+  const s = loadStore();
+  s.profiles[normName(w.name)] = { name: w.name, pastedAt: Date.now(), parsed };
+  if (saveStore(s)) {
+    $("divePaste").value = "";
+    $("diveMsg").textContent = `Attached ${parsed.matches.length} matches from ${parsed.events.length} events${parsed.unparsed.length ? `; ${parsed.unparsed.length} lines couldn't be read` : ""}.`;
+    renderAll();
+  }
+});
+$("diveClearBtn").addEventListener("click", () => {
+  const w = state.board.find(x => x.id === $("diveWho").value);
+  if (!w || !profileOf(w)) return;
+  const s = loadStore(); delete s.profiles[normName(w.name)]; saveStore(s);
+  $("diveMsg").textContent = "Removed."; renderAll();
+});
 $("cmpB").addEventListener("change", renderCompare);
 $("changesBase").addEventListener("change", renderChanges);
 
@@ -813,12 +1118,15 @@ $("importFile").addEventListener("change", async e => {
   try {
     const data = JSON.parse(await f.text());
     if (!data || typeof data.snapshots !== "object") throw new Error("bad file");
+    data.profiles ||= {};
     const s = loadStore();
     for (const [wt, list] of Object.entries(data.snapshots)) {
       const existing = new Set((s.snapshots[wt] ||= []).map(x => x.savedAt));
       for (const snap of list) if (!existing.has(snap.savedAt)) s.snapshots[wt].push(snap);
       s.snapshots[wt].sort((a, b) => a.savedAt - b.savedAt);
     }
+    for (const [k, v] of Object.entries(data.profiles || {}))
+      if (!s.profiles[k] || s.profiles[k].pastedAt < v.pastedAt) s.profiles[k] = v;
     saveStore(s); alertMsg("Backup imported."); renderAll();
   } catch { alertMsg("That file isn't a valid backup."); }
   e.target.value = "";
