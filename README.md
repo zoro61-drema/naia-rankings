@@ -10,7 +10,7 @@ Unofficial; not affiliated with or endorsed by the NAIA.
 2. Open the app, pick the weight class, paste, and click **Parse board**.
 3. Check the tabs:
    - **Board**: everything extracted from the raters' comments. Use ▲▼ to try a different order, or ✎ to fix anything the parser read wrong.
-   - **Flags**: head-to-head results that contradict the current order.
+   - **Evidence**: every place the board doesn't line up with results, resumes or the raters' own comments, written as questions for the ratings vote, with the facts and their sources. Copy the checked items as text for an email, or into a Google Sheet.
    - **Pair check**: each wrestler against the one directly below him.
    - **Compare two**: any two wrestlers side by side.
    - **Deep dive**: paste a wrestler's FloWrestling results to get his full record, bonus-point rate, event finishes and results against everyone on the board, and to check the rater's comment against actual matches. Attached results also feed head-to-head flags and add common opponents to **Compare two**.

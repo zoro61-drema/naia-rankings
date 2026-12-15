@@ -125,6 +125,17 @@
   .stat .v { font: 700 32px/1 var(--cond); color: var(--navy); }
   .stat .k { font-size: 12.5px; color: var(--ink-2); margin-top: 4px; }
   .line { margin: 5px 0; font-size: 14px; }
+  .ev { display: grid; grid-template-columns: 22px 1fr; gap: 4px 10px; padding: 14px 0; border-bottom: 1px solid var(--rule-2); }
+  .ev:last-child { border-bottom: 0; }
+  .ev input { margin-top: 4px; width: 16px; height: 16px; accent-color: var(--navy); }
+  .ev .q { font-weight: 600; font-size: 15px; }
+  .ev .meta { font-size: 13px; color: var(--ink-2); margin-top: 2px; }
+  .ev ul { margin: 6px 0 0 18px; padding: 0; font-size: 13.5px; color: var(--ink-2); }
+  .ev ul li { margin: 3px 0; }
+  .ev-group { font: 700 18px/1.2 var(--cond); margin: 18px 0 0; padding-top: 10px; border-top: 2px solid var(--rule); }
+  .ev-group.strong { border-top-color: var(--loss); }
+  .ev-group.worth { border-top-color: var(--warn); }
+  .ev-summary { display: flex; gap: 28px; margin: 10px 0 4px; }
   .sheet-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin-top: 8px; }
   @media (max-width: 800px) { .sheet-grid { grid-template-columns: 1fr; } }
 
@@ -177,7 +188,7 @@
 
   <nav class="tabs" id="tabs">
     <button class="tab active" data-tab="board">Board</button>
-    <button class="tab" data-tab="flags">Flags <span class="count hidden" id="flagCount"></span></button>
+    <button class="tab" data-tab="flags">Evidence <span class="count hidden" id="flagCount"></span></button>
     <button class="tab" data-tab="pairs">Pair check</button>
     <button class="tab" data-tab="compare">Compare two</button>
     <button class="tab" data-tab="dive">Deep dive</button>
@@ -200,8 +211,22 @@
 
   <!-- FLAGS -->
   <section class="panel tabpane hidden" id="tab-flags">
-    <h2>Flags</h2>
-    <p class="hint">Head-to-head results that contradict the current order, plus big gaps between a rater's stated rank and the board.</p>
+    <div class="row" style="justify-content:space-between; align-items:start">
+      <div>
+        <h2>Evidence</h2>
+        <p class="hint">Places where the board doesn't line up with results, resumes or the raters' own comments, each written as a question you can put to the group.
+          Check the ones you want, then copy them into an email or a sheet.</p>
+      </div>
+      <div class="row">
+        <button class="small" id="evCopyText">Copy as text</button>
+        <button class="small secondary" id="evCopySheet">Copy for Google Sheets</button>
+      </div>
+    </div>
+    <div class="row" style="margin:4px 0 6px; align-items:center">
+      <label style="flex-direction:row; align-items:center; gap:8px">Compare movement against
+        <select id="evBase"></select></label>
+      <span class="status" id="evMsg"></span>
+    </div>
     <div id="flagsWrap"></div>
   </section>
 
@@ -920,6 +945,150 @@ function rowsToProfiles(rows) {
   }
   return out;
 }
+
+// ================================================= Evidence report
+function confOf(w) { return w.sources.map(x => x.name.replace(/^NAIA\s*-\s*/, "").replace(/\s*Ranking$/i, "")).join(", ") || "unknown"; }
+function tag(w) { return `#${w.boardRank} ${w.name}`; }
+
+// Every piece of evidence that a beat b, with where it came from.
+// the part of a comment that mentions someone, e.g. "WINS over #12 Ruiz (Summit), #19 Vance (Lakeview)"
+function commentClause(comment, who) {
+  const ln = lastName(who);
+  const parts = comment.split(/\s*[\/;]\s*|\.\s+/).filter(x => x.toLowerCase().includes(ln));
+  return (parts.length ? parts.join(" / ") : comment).trim();
+}
+function h2hFacts(a, b) {
+  const facts = [];
+  for (const o of a.h2hWins) if (findOnBoard([b], o.name, o.school))
+    facts.push(`${a.name}'s rater comment: "${commentClause(a.comment, b.name)}"`);
+  for (const l of b.losses) if (findOnBoard([a], l))
+    facts.push(`${b.name}'s rater comment: "${commentClause(b.comment, a.name)}"`);
+  if (typeof profileMatchesVs === "function") {
+    const seen = new Set();
+    for (const x of profileMatchesVs(a, b)) if (x.result === "W" && !NON_CONTEST.has(x.winType)) {
+      seen.add(x.event + "|" + x.date);
+      facts.push(`FloWrestling: ${a.name} beat ${b.name}, ${x.winType} ${x.score}, ${x.round}, ${x.event} (${x.date})`);
+    }
+    for (const x of profileMatchesVs(b, a)) if (x.result === "L" && !NON_CONTEST.has(x.winType) && !seen.has(x.event + "|" + x.date)) {
+      const sc = x.score.replace(/^(\d+)-(\d+)/, "$2-$1");
+      facts.push(`FloWrestling: ${a.name} beat ${b.name}, ${x.winType} ${sc}, ${x.round}, ${x.event} (${x.date})`);
+    }
+  }
+  return [...new Set(facts)];
+}
+
+// lower-ranked wrestler is at least as good on every primary criterion and better on at least one
+function resumeInversion(hi, lo) {
+  const rows = CRITERIA.primary.map(c => ({ label: c.label, hi: c.val(hi), lo: c.val(lo), showHi: c.show(hi), showLo: c.show(lo) }));
+  const allAtLeast = rows.every(r => r.lo >= r.hi);
+  const better = rows.filter(r => r.lo > r.hi);
+  return allAtLeast && better.length ? { rows, better } : null;
+}
+
+function buildEvidence(board, base) {
+  const items = [];
+  const add = (level, kind, question, facts, ws) => items.push({ level, kind, question, facts, wrestlers: ws,
+    conferences: [...new Set(ws.map(confOf))], id: kind + ":" + ws.map(w => w.name).join("|") });
+
+  // wrestlers connected by a head-to-head cycle: any order breaks a result, so inversions there aren't clear-cut
+  const inLoop = (x, y) => board.some(z => z !== x && z !== y && beat(x, z) && beat(z, y)) ||
+                           board.some(z => z !== x && z !== y && beat(y, z) && beat(z, x));
+  // 1. head-to-head contradicts order
+  for (const lo of board) for (const hi of board) {
+    if (hi.boardRank >= lo.boardRank || !beat(lo, hi)) continue;
+    if (!beat(hi, lo) && inLoop(hi, lo)) {
+      add("worth", "Head-to-head contradicts the order (part of a loop)",
+        `Why is ${tag(hi)} ranked ahead of ${tag(lo)}, who beat him? (These two are part of a head-to-head loop, so some result has to give.)`,
+        h2hFacts(lo, hi), [hi, lo]);
+    } else if (beat(hi, lo)) {
+      add("worth", "Split head-to-head",
+        `${hi.name} and ${lo.name} have each beaten the other. Which result is ${tag(hi)} ahead of ${tag(lo)} based on?`,
+        [...h2hFacts(lo, hi), ...h2hFacts(hi, lo)], [hi, lo]);
+    } else {
+      add("strong", "Head-to-head contradicts the order",
+        `Why is ${tag(hi)} ranked ahead of ${tag(lo)}, who beat him?`, h2hFacts(lo, hi), [hi, lo]);
+    }
+  }
+
+  // 2. head-to-head loops (A beat B, B beat C, C beat A)
+  const seenLoop = new Set();
+  for (const a of board) for (const b of board) for (const c of board) {
+    if (a === b || b === c || a === c) continue;
+    if (!(beat(a, b) && beat(b, c) && beat(c, a))) continue;
+    const key = [a, b, c].map(w => w.name).sort().join("|");
+    if (seenLoop.has(key)) continue; seenLoop.add(key);
+    add("context", "Head-to-head loop",
+      `${a.name} beat ${b.name}, ${b.name} beat ${c.name}, and ${c.name} beat ${a.name}. Any order breaks one of these results; which one should give way?`,
+      [...h2hFacts(a, b), ...h2hFacts(b, c), ...h2hFacts(c, a)], [a, b, c]);
+  }
+
+  // 3. resume favors the lower-ranked wrestler, with no head-to-head to explain it
+  for (const hi of board) for (const lo of board) {
+    if (hi.boardRank >= lo.boardRank || beat(hi, lo) || beat(lo, hi)) continue;
+    const inv = resumeInversion(hi, lo);
+    if (!inv) continue;
+    add("worth", "Resume favors the lower-ranked wrestler",
+      `Why is ${tag(hi)} ahead of ${tag(lo)} when ${lo.name} is as good or better on every primary criterion?`,
+      inv.rows.map(r => `${r.label}: ${lo.name} ${r.showLo}; ${hi.name} ${r.showHi}`), [hi, lo]);
+  }
+
+  // 4. rater comments vs FloWrestling results
+  if (typeof verifyComment === "function") for (const w of board) for (const c of verifyComment(w)) {
+    if (c.contradicts) add("strong", "Comment contradicted by results",
+      `${w.name}'s comment claims "${c.claim}", but FloWrestling shows a loss. Which is right?`,
+      [`Comment: "${commentClause(w.comment, c.claim)}"`, `FloWrestling: ${fmtMatch(c.contradicts)}, ${c.contradicts.round}, ${c.contradicts.event} (${c.contradicts.date})`], [w]);
+    else if (c.kind === "win" && !c.found && profileOf(w)) add("context", "Claimed win not found",
+      `${w.name}'s comment claims "${c.claim}", but it isn't in the FloWrestling results attached. Where is that match from?`,
+      [`Comment: "${w.comment}"`], [w]);
+  }
+
+  // 5. movement since the last snapshot with nothing new to explain it
+  if (base) {
+    const d = diffBoards(base.board, board);
+    const since = base.savedAt;
+    for (const m of d.moves) {
+      const delta = m.from - m.to;
+      if (Math.abs(delta) < 2) continue;
+      const ev = d.newEvidence.find(e => e.w === m.w);
+      const hasNew = ev && (ev.freshWins.length || ev.freshLoss.length);
+      const p = profileOf(m.w);
+      const newMatches = p ? p.parsed.matches.filter(x => { const t = Date.parse(x.date); return !isNaN(t) && t > since; }) : [];
+      if (hasNew || newMatches.some(x => delta < 0 ? x.result === "L" : x.result === "W")) continue;
+      add("worth", delta > 0 ? "Moved up with no new wins" : "Dropped with no new losses",
+        `Why did ${m.w.name} ${delta > 0 ? "move up" : "drop"} from #${m.from} to #${m.to} since "${base.label}"?`,
+        [`No new ${delta > 0 ? "wins" : "losses"} in the rater comment since that snapshot.`,
+         p ? `FloWrestling results attached: ${newMatches.length ? newMatches.map(x => `${fmtMatch(x)} vs ${x.opponent} (${x.date})`).join("; ") : "no matches since then"}.` : "No FloWrestling results attached to check."], [m.w]);
+    }
+  }
+
+  // 6. rater's own number disagrees with the board
+  for (const w of board) if (w.statedRank && Math.abs(w.statedRank - w.boardRank) >= 3)
+    add("context", "Stated rank differs from the board",
+      `${w.name}'s rater comment says "Ranked #${w.statedRank}" but the board has him #${w.boardRank}. Which is current?`,
+      [`Comment: "${w.comment}"`], [w]);
+
+  const order = { strong: 0, worth: 1, context: 2 };
+  return items.sort((x, y) => order[x.level] - order[y.level]);
+}
+
+const LEVEL_LABEL = { strong: "Strong evidence", worth: "Worth asking", context: "For context" };
+
+function evidenceText(items, weight, dateStr) {
+  const lines = [`${weight} lb rankings: questions for the vote (${dateStr})`, ""];
+  items.forEach((it, i) => {
+    lines.push(`${i + 1}. ${it.question}`);
+    lines.push(`   ${LEVEL_LABEL[it.level]}: ${it.kind}. Conference rankings involved: ${it.conferences.join(", ")}.`);
+    for (const f of it.facts) lines.push(`   - ${f}`);
+    lines.push("");
+  });
+  lines.push("Compiled from the rankings board, rater comments and FloWrestling results.");
+  return lines.join("\n");
+}
+function evidenceRows(items, weight) {
+  return items.map(it => [weight, LEVEL_LABEL[it.level], it.kind, it.question, it.facts.join(" | "),
+    it.wrestlers.map(w => w.name).join("; "), it.conferences.join("; ")]);
+}
+const EVIDENCE_COLS = ["Weight", "Level", "Type", "Question", "Evidence", "Wrestlers", "Conference rankings"];
 // ---CORE-END---
 
 // ================================================================ UI
@@ -1047,14 +1216,53 @@ function renderBoard() {
   wrap.innerHTML = html + "</tbody></table>";
 }
 
+let evidenceItems = [];
+let evBaseChoice = null;   // null = always use the latest snapshot
+const evUnchecked = new Set();
+function evidenceBase() {
+  const snaps = snapshotsFor(state.weight);
+  const v = $("evBase").value;
+  if (v === "none" || !snaps.length) return null;
+  return snaps[+v] || snaps[snaps.length - 1];
+}
 function renderFlags() {
-  const flags = computeFlags(state.board);
-  const serious = flags.filter(f => f.level !== "info").length;
+  const snaps = snapshotsFor(state.weight), sel = $("evBase"), cur = sel.value;
+  sel.innerHTML = `<option value="none">Nothing (skip movement checks)</option>` +
+    snaps.map((s, i) => `<option value="${i}">${esc(s.label || "Untitled")}, ${new Date(s.savedAt).toLocaleDateString()}</option>`).reverse().join("");
+  const latest = snaps.length ? String(snaps.length - 1) : "none";
+  sel.value = evBaseChoice !== null && [...sel.options].some(o => o.value === evBaseChoice) ? evBaseChoice : latest;
+
+  evidenceItems = state.board.length ? buildEvidence(state.board, evidenceBase()) : [];
+  const strong = evidenceItems.filter(x => x.level === "strong").length;
   const c = $("flagCount");
-  c.textContent = serious; c.classList.toggle("hidden", !serious);
-  $("flagsWrap").innerHTML = !state.board.length ? '<p class="hint">Nothing parsed yet.</p>'
-    : flags.length ? flags.map(f => `<div class="flag ${f.level}">${esc(f.text)}</div>`).join("")
-    : '<div class="flag info">No conflicts found in the comments. (Matches nobody wrote down can\'t be checked.)</div>';
+  c.textContent = strong; c.classList.toggle("hidden", !strong);
+  if (!state.board.length) { $("flagsWrap").innerHTML = '<p class="hint">Load a board first.</p>'; return; }
+  if (!evidenceItems.length) {
+    $("flagsWrap").innerHTML = `<p class="hint">Nothing inconsistent found. Only what's in the rater comments${Object.keys(PROFILES).length ? " and attached FloWrestling results" : ""} can be checked; attaching results in Deep dive finds more.</p>`;
+    return;
+  }
+  const counts = l => evidenceItems.filter(x => x.level === l).length;
+  let html = `<div class="ev-summary">
+    <div class="stat"><div class="v">${counts("strong")}</div><div class="k">Strong evidence</div></div>
+    <div class="stat"><div class="v">${counts("worth")}</div><div class="k">Worth asking</div></div>
+    <div class="stat"><div class="v">${counts("context")}</div><div class="k">For context</div></div></div>`;
+  for (const level of ["strong", "worth", "context"]) {
+    const group = evidenceItems.filter(x => x.level === level);
+    if (!group.length) continue;
+    html += `<div class="ev-group ${level}">${LEVEL_LABEL[level]}</div>`;
+    for (const it of group) {
+      const checked = !evUnchecked.has(it.id) && !(level === "context" && !evUnchecked.has("+" + it.id));
+      html += `<div class="ev"><input type="checkbox" data-ev="${esc(it.id)}" ${checked ? "checked" : ""} aria-label="Include in copy">
+        <div><div class="q">${esc(it.question)}</div>
+        <div class="meta">${esc(it.kind)}. Conference rankings involved: ${esc(it.conferences.join(", "))}</div>
+        <ul>${it.facts.map(f => `<li>${esc(f)}</li>`).join("")}</ul></div></div>`;
+    }
+  }
+  $("flagsWrap").innerHTML = html;
+}
+function selectedEvidence() {
+  const ids = new Set([...document.querySelectorAll("[data-ev]")].filter(x => x.checked).map(x => x.dataset.ev));
+  return evidenceItems.filter(it => ids.has(it.id));
 }
 
 function pairHtml(a, b) {
@@ -1448,6 +1656,29 @@ document.body.addEventListener("click", e => {
 });
 
 $("cmpA").addEventListener("change", renderCompare);
+$("evBase").addEventListener("change", e => { evBaseChoice = e.target.value; renderFlags(); });
+$("flagsWrap").addEventListener("change", e => {
+  const b = e.target.closest("[data-ev]"); if (!b) return;
+  const id = b.dataset.ev, it = evidenceItems.find(x => x.id === id);
+  if (it && it.level === "context") { b.checked ? evUnchecked.add("+" + id) : evUnchecked.delete("+" + id); }
+  else { b.checked ? evUnchecked.delete(id) : evUnchecked.add(id); }
+});
+async function copyOut(text, fallbackName, msgEl) {
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch { download(fallbackName, text, "text/plain"); $(msgEl).textContent = "Clipboard is blocked here, so it was downloaded as a file."; return false; }
+}
+$("evCopyText").addEventListener("click", async () => {
+  const items = selectedEvidence();
+  if (!items.length) { $("evMsg").textContent = "Check at least one item first."; return; }
+  if (await copyOut(evidenceText(items, state.weight, new Date().toLocaleDateString()), `evidence-${state.weight}.txt`, "evMsg"))
+    $("evMsg").textContent = `Copied ${items.length} question${items.length > 1 ? "s" : ""}. Paste into an email or doc.`;
+});
+$("evCopySheet").addEventListener("click", async () => {
+  const items = selectedEvidence();
+  if (!items.length) { $("evMsg").textContent = "Check at least one item first."; return; }
+  if (await copyOut(toTSV(EVIDENCE_COLS, evidenceRows(items, state.weight)), `evidence-${state.weight}.tsv`, "evMsg"))
+    $("evMsg").textContent = `Copied ${items.length} rows. Paste into cell A1 of a sheet.`;
+});
 $("diveWho").addEventListener("change", () => { renderDiveSelector(); renderDive(); $("diveMsg").textContent = ""; });
 $("diveParseBtn").addEventListener("click", () => {
   const w = state.board.find(x => x.id === $("diveWho").value);
