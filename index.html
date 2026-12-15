@@ -1165,10 +1165,27 @@ function saveStore(s) {
   catch { alertMsg("Couldn't save to browser storage. Export a backup instead."); return false; }
 }
 function alertMsg(t) { $("parseMsg").textContent = t; $("parseMsg2").textContent = t; }
+// each weight class keeps its own working board
 function persistWorking() {
   const s = loadStore();
-  s.working = { board: state.board, weight: state.weight, label: state.label };
+  s.boards ||= {};
+  if (state.board.length || state.label) s.boards[state.weight] = { board: state.board, label: state.label };
+  else delete s.boards[state.weight];
+  s.currentWeight = state.weight;
+  delete s.working;
   saveStore(s);
+}
+function switchWeight(w) {
+  w = String(w);
+  if (w === state.weight) return;
+  persistWorking();                       // save the board we're leaving
+  const saved = (loadStore().boards || {})[w];
+  state.weight = w;
+  state.board = saved ? saved.board : [];
+  state.label = saved ? saved.label || "" : "";
+  state.editing = null; pasting = false;
+  $("weight").value = w; $("snapLabel").value = state.label; $("paste").value = ""; alertMsg("");
+  persistWorking();
 }
 
 function renumber() { state.board.forEach((w, i) => w.boardRank = i + 1); }
@@ -1179,10 +1196,12 @@ function floSearchUrl(name) {
 
 let pasting = false;
 function renderWeightStrip() {
-  const snaps = loadStore().snapshots;
+  const st = loadStore(), snaps = st.snapshots, boards = st.boards || {};
   $("weightStrip").innerHTML = WEIGHTS.map(w => {
     const n = (snaps[w] || []).length;
-    return `<button type="button" data-weight="${w}" aria-pressed="${w === state.weight}">${w}<small>${n ? n + " saved" : "&nbsp;"}</small></button>`;
+    const count = w === state.weight ? state.board.length : ((boards[w] || {}).board || []).length;
+    const sub = count ? `${count} ranked` : n ? `${n} saved` : "&nbsp;";
+    return `<button type="button" data-weight="${w}" aria-pressed="${w === state.weight}">${w}<small>${sub}</small></button>`;
   }).join("");
 }
 function updatePastePanel() {
@@ -1568,12 +1587,12 @@ Points: 20.0`;
 
 $("weightStrip").addEventListener("click", e => {
   const b = e.target.closest("[data-weight]"); if (!b) return;
-  state.weight = b.dataset.weight; $("weight").value = state.weight; persistWorking(); renderAll();
+  switchWeight(b.dataset.weight); renderAll();
 });
 $("newPasteBtn").addEventListener("click", () => { pasting = true; updatePastePanel(); $("paste").focus(); });
 $("cancelPasteBtn").addEventListener("click", () => { pasting = false; updatePastePanel(); });
 $("weight").innerHTML = WEIGHTS.map(w => `<option value="${w}">${w}</option>`).join("");
-$("weight").addEventListener("change", e => { state.weight = e.target.value; persistWorking(); renderAll(); });
+$("weight").addEventListener("change", e => { switchWeight(e.target.value); renderAll(); });
 $("snapLabel").addEventListener("input", e => { state.label = e.target.value; persistWorking(); });
 
 function download(filename, text, type) {
@@ -1604,8 +1623,8 @@ function importSheetText(text) {
   if (kind === "board") {
     const { weight, board } = rowsToBoard(rows);
     if (!board.length) return sheetMsg("The sheet has a header row but no wrestlers.");
+    if (WEIGHTS.includes(String(weight))) switchWeight(weight);
     state.board = board; state.editing = null;
-    if (WEIGHTS.includes(String(weight))) { state.weight = String(weight); $("weight").value = state.weight; }
     persistWorking(); renderAll();
     return sheetMsg(`Loaded ${board.length} wrestlers at ${state.weight} lb from the sheet.`);
   }
@@ -1697,8 +1716,9 @@ document.body.addEventListener("click", e => {
   else if (act === "cmp") { $("cmpA").value = t.dataset.a; $("cmpB").value = t.dataset.b; renderCompare(); showTab("compare"); return; }
   else if (act === "loadSnap") {
     const snap = loadStore().snapshots[t.dataset.w][i];
-    state.board = JSON.parse(JSON.stringify(snap.board)); state.weight = t.dataset.w; state.label = snap.label;
-    $("weight").value = state.weight; $("snapLabel").value = state.label;
+    switchWeight(t.dataset.w);
+    state.board = JSON.parse(JSON.stringify(snap.board)); state.label = snap.label;
+    $("snapLabel").value = state.label;
     persistWorking(); renderAll(); showTab("board"); return;
   }
   else if (act === "delSnap") {
@@ -1781,6 +1801,7 @@ $("importFile").addEventListener("change", async e => {
     if (!data || typeof data.snapshots !== "object") throw new Error("bad file");
     data.profiles ||= {};
     if (data.settings) { const s0 = loadStore(); s0.settings = data.settings; saveStore(s0); }
+    if (data.boards) { const s1 = loadStore(); s1.boards ||= {}; for (const [wt, bd] of Object.entries(data.boards)) if (!s1.boards[wt]) s1.boards[wt] = bd; saveStore(s1); }
     const s = loadStore();
     for (const [wt, list] of Object.entries(data.snapshots)) {
       const existing = new Set((s.snapshots[wt] ||= []).map(x => x.savedAt));
@@ -1797,9 +1818,13 @@ $("importFile").addEventListener("change", async e => {
 // restore last working board
 (function init() {
   const s = loadStore();
-  if (s.working && s.working.board) {
-    state.board = s.working.board; state.weight = s.working.weight || "125"; state.label = s.working.label || "";
+  if (s.working && s.working.board && !s.boards) {          // older single-board format
+    s.boards = { [s.working.weight || "125"]: { board: s.working.board, label: s.working.label || "" } };
+    s.currentWeight = s.working.weight || "125"; delete s.working; saveStore(s);
   }
+  state.weight = s.currentWeight || "125";
+  const cur = (s.boards || {})[state.weight];
+  if (cur) { state.board = cur.board; state.label = cur.label || ""; }
   $("weight").value = state.weight; $("snapLabel").value = state.label;
   renderAll();
 })();
