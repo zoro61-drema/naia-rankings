@@ -578,16 +578,89 @@ function fmtNatEdit(list) { return list.map(e => `${e.year} ${e.label}`).join(",
 const WIN_TYPES = ["SV-1", "SV-2", "TB-1", "TB-2", "UTB", "DEC", "MFF", "DFF", "FALL", "INJ", "FOR", "SV", "TB", "MD", "TF", "FF", "DQ", "NC", "F"];
 const WT_ALT = WIN_TYPES.map(t => t.replace("-", "\\-")).join("|");
 const SCORE = String.raw`\d{1,2}-\d{1,2}(?:\s*\d{1,2}:\d{2})?|\d{1,2}:\d{2}`;
-const REST_RE = new RegExp(String.raw`^([A-Z][A-Z0-9&.]*?)(${WT_ALT})\s*(${SCORE})?\s*((?:[A-Z][a-z]|\d|---).*?)?\s*(\d{3})?\s*(?:Watch|Replay)?$`);
+const REST_RE = new RegExp(String.raw`^([A-Z][A-Z0-9&.]*?)\s*(${WT_ALT})\s*(${SCORE})?\s*((?:[A-Z][a-z]|\d|---).*?)?\s*(\d{3})?\s*(?:Watch|Replay)?$`);
 const EVENT_RE = /^(.+?)\s*((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}(?:\s*-\s*\d{1,2})?,\s*\d{4})\s*(\d+-\d+)\s*Record\s*$/;
 const NON_CONTEST = new Set(["FF", "MFF", "DFF", "INJ", "FOR", "DQ", "NC"]);
 const BONUS = new Set(["F", "FALL", "TF", "MD"]);
 
 function normName(s) { return String(s || "").toLowerCase().replace(/[^a-z\s'-]/g, "").replace(/\s+/g, " ").trim(); }
 
+const DATE_RE = /^(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}(?:\s*-\s*\d{1,2})?,\s*\d{4}$/;
+const HEADER_CELLS = new Set(["w/l", "opponent", "win type", "score", "round", "weight", "watch", "replay", "results", "team", "result", "date", "event", "rnd.", "wt."]);
+
+// When every cell lands on its own line, rebuild one tab-separated line per match and per event.
+function regroupCells(text) {
+  const tokens = text.replace(/\r/g, "").split("\n").map(t => t.replace(/\u00a0/g, " ").trim()).filter(Boolean);
+  const loneWL = tokens.filter(t => /^[WL]$/.test(t)).length;
+  if (loneWL < 1) return text;
+  const out = [];
+  let row = null, pending = [];
+  for (const t of tokens) {
+    if (HEADER_CELLS.has(t.toLowerCase())) continue;
+    if (/^[WL]$/.test(t)) { if (row) out.push(row.join("\t")); row = [t]; continue; }
+    if (row) {
+      row.push(t);
+      if (/^\d{2,3}$/.test(t) && row.length >= 5) { out.push(row.join("\t")); row = null; }
+      continue;
+    }
+    const rec = t.match(/^(.*?)(\d+-\d+)\s*Record$/);
+    if (rec) {
+      let name = "", date = "";
+      const inline = rec[1].trim();
+      if (inline && DATE_RE.test(inline)) { date = inline; name = pending.pop() || ""; }
+      else if (inline) { out.push(t); pending = []; continue; }
+      else { date = DATE_RE.test(pending[pending.length - 1] || "") ? pending.pop() : ""; name = pending.pop() || ""; }
+      out.push(`${name}\t${date}\t${rec[2]} Record`);
+      pending = [];
+      continue;
+    }
+    pending.push(t);
+  }
+  if (row) out.push(row.join("\t"));
+  return out.join("\n");
+}
+
+// Split "Amad Soufi MBU DEC 3-8 Cons. Round 4 285" (with or without spaces) after the W/L.
+function splitRunOn(body) {
+  for (let j = 1; j < body.length; j++) {
+    const prev = body[j - 1], ch = body[j];
+    if (!/[A-Z]/.test(ch)) continue;
+    if (!(/[a-z.'’)]/.test(prev) || (prev === " " && /[a-z.'’)]/.test(body[j - 2] || "")))) continue;
+    const name = body.slice(0, j).trim();
+    if (!/\s/.test(name) && name.length < 3) continue;
+    const r = body.slice(j).trim().match(REST_RE);
+    if (r) return { opponent: name, r };
+  }
+  return null;
+}
+
+function cellsToMatch(c) {
+  if (!/^[WL]$/.test(c[0]) || c.length < 4) return null;
+  const rest = c.slice(1).filter(x => x !== "" && !/^(watch|replay)$/i.test(x));
+  const wi = rest.findIndex((x, i) => i >= 1 && WIN_TYPES.includes(x.toUpperCase()));
+  if (wi < 1) {
+    // team and win type may be glued together, e.g. "MBUDEC"
+    for (let i = 1; i < rest.length; i++) {
+      const g = rest[i].match(new RegExp(`^(.*?[A-Za-z0-9.)])\\s*(${WT_ALT})$`));
+      if (g) { rest.splice(i, 1, g[1], g[2]); return cellsToMatch([c[0], ...rest]); }
+    }
+    return null;
+  }
+  const opponent = rest[0];
+  const oppTeam = rest.slice(1, wi).join(" ");
+  const winType = rest[wi].toUpperCase();
+  let k = wi + 1, score = "";
+  if (rest[k] && new RegExp(`^(?:${SCORE})$`).test(rest[k])) score = rest[k++];
+  let weight = "";
+  if (rest.length > k && /^\d{2,3}$/.test(rest[rest.length - 1])) weight = rest.pop();
+  const round = rest.slice(k).join(" ");
+  return { result: c[0], opponent, oppTeam, winType, score, round, weight };
+}
+
 function parseFloProfile(text) {
   const events = [], matches = [], unparsed = [];
   let ev = { name: "(no event header)", date: "", record: "" };
+  text = regroupCells(text);
   for (let raw of text.replace(/\r/g, "").split("\n")) {
     let line = raw.replace(/ /g, " ").trim();
     if (!line || /^results$/i.test(line) || /^W\/L/i.test(line)) continue;
@@ -604,22 +677,19 @@ function parseFloProfile(text) {
 
     let m = null;
     if (line.includes("\t")) {
-      const c = line.split("\t").map(x => x.trim());
-      if (/^[WL]$/.test(c[0]) && c.length >= 6) {
-        m = { result: c[0], opponent: c[1], oppTeam: c[2], winType: (c[3] || "").toUpperCase(), score: c[4] || "", round: c[5] || "", weight: c[6] || "" };
-      }
+      m = cellsToMatch(line.split("\t").map(x => x.trim()));
     } else {
       let head = null;
       const lm = linkless.match(/^([WL])\u0001(.+?)\u0002(.*)$/);
       if (lm) head = { result: lm[1], opponent: lm[2].trim(), rest: lm[3] };
+      let r = null;
+      if (head) r = head.rest.trim().match(REST_RE);
       else {
-        const pm = line.match(/^([WL])([A-Z][^\t]*?[a-z.'’)])([A-Z][A-Z0-9&.]*(?:[A-Z][a-z]|\d|---).*)$/);
-        if (pm) head = { result: pm[1], opponent: pm[2].trim(), rest: pm[3] };
+        const wl = line.match(/^([WL])\s*([A-Z].*)$/);
+        const sp = wl && splitRunOn(wl[2]);
+        if (sp) { head = { result: wl[1], opponent: sp.opponent }; r = sp.r; }
       }
-      if (head) {
-        const r = head.rest.trim().match(REST_RE);
-        if (r) m = { result: head.result, opponent: head.opponent, oppTeam: r[1], winType: r[2], score: (r[3] || "").trim(), round: (r[4] || "").trim(), weight: r[5] || "" };
-      }
+      if (head && r) m = { result: head.result, opponent: head.opponent, oppTeam: r[1], winType: r[2], score: (r[3] || "").trim(), round: (r[4] || "").trim(), weight: r[5] || "" };
     }
     if (m) {
       m.score = m.score.replace(/^(\d{1,2}-\d{1,2})(\d{1,2}:\d{2})$/, "$1 $2");
