@@ -136,6 +136,17 @@
   .ev-group.strong { border-top-color: var(--loss); }
   .ev-group.worth { border-top-color: var(--warn); }
   .ev-summary { display: flex; gap: 28px; margin: 10px 0 4px; }
+  .heat { border-collapse: separate; border-spacing: 2px; font-size: 13px; }
+  .heat th { font-size: 12px; text-align: center; padding: 4px 6px; white-space: nowrap; }
+  .heat th.l, .heat td.l { text-align: left; }
+  .heat td { padding: 4px 6px; text-align: center; border: 0; border-radius: 3px; font-variant-numeric: tabular-nums; min-width: 38px; }
+  .heat td.l { min-width: 190px; }
+  .heat tr:hover td { background: inherit; }
+  .heat tr.home td.l { box-shadow: inset 3px 0 0 var(--gold); }
+  .heat .off { font-weight: 700; outline: 2px solid currentColor; outline-offset: -2px; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-2); margin: 6px 0 10px; }
+  .legend span i { display: inline-block; width: 14px; height: 12px; border-radius: 2px; vertical-align: -1px; margin-right: 5px; }
+  .rater-table td, .rater-table th { padding: 8px 10px; }
   .sheet-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin-top: 8px; }
   @media (max-width: 800px) { .sheet-grid { grid-template-columns: 1fr; } }
 
@@ -192,6 +203,7 @@
     <button class="tab" data-tab="pairs">Pair check</button>
     <button class="tab" data-tab="compare">Compare two</button>
     <button class="tab" data-tab="dive">Deep dive</button>
+    <button class="tab" data-tab="ballots">Ballots</button>
     <button class="tab" data-tab="changes">Changes</button>
     <button class="tab" data-tab="saved">Sheets &amp; backup</button>
   </nav>
@@ -235,9 +247,9 @@
     <h2>Pair check</h2>
     <p class="hint">Each wrestler against the one directly below him. Criteria are applied in this order:</p>
     <ol class="hint" style="margin-top:-4px; padding-left:20px">
-      <li>Head-to-head result</li>
-      <li>Past nationals, wins over ranked NAIA wrestlers, common-opponent wins over ranked wrestlers</li>
-      <li>Quality tournament finishes, losses</li>
+      <li>Head-to-head result (the most recent one, if they've split)</li>
+      <li>Significant wins over ranked opponents (a better opponent counts more), prior nationals (champion, runner-up, All-American, round of 12, qualifier), common-opponent wins</li>
+      <li>Win/loss record this season, tournament finishes this season</li>
       <li>If resumes are still close, the past qualifier or placer goes over</li>
     </ol>
     <div class="row" style="align-items:center; margin:2px 0 10px">
@@ -274,6 +286,28 @@
       <span class="hint" id="diveMsg"></span>
     </div>
     <div id="diveWrap" style="margin-top:22px"></div>
+  </section>
+
+  <!-- BALLOTS -->
+  <section class="panel tabpane hidden" id="tab-ballots">
+    <div class="row" style="justify-content:space-between; align-items:start">
+      <div>
+        <h2>Rater ballots</h2>
+        <p class="hint">Paste or upload the sheet with every conference's ranking of every wrestler (columns: Weight, Rank, First Name, Last Name, Team, then one column per rater).
+          Each rater is compared with the other raters' median for the same wrestler. A blank cell counts as left off the ballot.</p>
+      </div>
+      <div class="row"><button class="small secondary" id="ballotNewBtn">Load a new sheet</button></div>
+    </div>
+    <div id="ballotInput">
+      <textarea id="ballotPaste" style="min-height:110px" placeholder="Weight	Rank	First Name	Last Name	Team	AMC/Sooner	Cascade	GPAC	..."></textarea>
+      <div class="row" style="margin-top:10px; align-items:center">
+        <button class="small" id="ballotLoadBtn">Load ballots</button>
+        <button class="small secondary" id="ballotUploadBtn" type="button">Upload CSV</button>
+        <input type="file" id="ballotFile" accept=".csv,.tsv,.txt,text/csv" class="hidden">
+        <span class="status" id="ballotMsg"></span>
+      </div>
+    </div>
+    <div id="ballotWrap"></div>
   </section>
 
   <!-- CHANGES -->
@@ -404,7 +438,7 @@ function ordinal(n) {
 function natEntry(year, tier, place) {
   const label = tier === "champion" ? "Champion"
     : tier === "placer" ? (place ? ordinal(place) : "AA")
-    : tier === "blood round" ? "Blood round" : "NQ";
+    : tier === "blood round" ? "Round of 12" : "NQ";
   return { year: String(year), tier, place: place || null, label };
 }
 
@@ -416,7 +450,8 @@ function extractNationals(c) {
     [/(\d{4})\s+NAIA\s+(?:AA|All[- ]American)\s*(\d+)(?:st|nd|rd|th)?/gi, m => natEntry(m[1], "placer", +m[2])],
     [/(\d{4})\s+NAIA\s+(\d+)(?:st|nd|rd|th)\b/gi, m => natEntry(m[1], "placer", +m[2])],
     [/(\d{4})\s+(?:NAIA\s+)?(?:AA|All[- ]American)\b(?!\s*\d)/gi, m => natEntry(m[1], "placer", null)],
-    [/(\d{4})\s+(?:NAIA\s+)?blood\s*round(?:er)?/gi, m => natEntry(m[1], "blood round", null)],
+    [/(\d{4})\s+(?:NAIA\s+)?(?:blood\s*round(?:er)?|round\s+of\s+12|R12)/gi, m => natEntry(m[1], "blood round", null)],
+    [/(?:round\s+of\s+12|R12)\s+(?:in\s+|at\s+)?(\d{4})/gi, m => natEntry(m[1], "blood round", null)],
     [/blood\s*round(?:er)?\s+(?:in\s+)?(\d{4})/gi, m => natEntry(m[1], "blood round", null)],
     [/(\d{4})\s+(?:NAIA\s+)?(?:NQ|national\s+qualifier)/gi, m => natEntry(m[1], "qualifier", null)],
     [/(?:NQ|national\s+qualifier)\s+(?:in\s+)?(\d{4})/gi, m => natEntry(m[1], "qualifier", null)],
@@ -563,19 +598,81 @@ function computeFlags(board) {
   return flags.sort((x, y) => order[x.level] - order[y.level]);
 }
 
+// the board currently being judged, so a win can be valued by who the opponent is now
+let CURRENT_BOARD = [];
+
+// value of beating someone: higher for a better current rank, plus his nationals pedigree
+function winValue(o) {
+  const opp = CURRENT_BOARD.length ? findOnBoard(CURRENT_BOARD, o.name, o.school) : null;
+  const rank = opp ? opp.boardRank : o.rank;
+  const base = rank ? Math.max(1, 27 - rank) : 2;
+  const pedigree = opp ? Math.max(0, ...opp.nationals.map(natScore)) / 10 : 0;
+  return base + pedigree;
+}
+function winsValue(list) { return Math.round(list.reduce((a, o) => a + winValue(o), 0) * 10) / 10; }
+function fmtWins(list) {
+  if (!list.length) return "none";
+  return [...list].sort((a, b) => winValue(b) - winValue(a)).map(o => {
+    const opp = CURRENT_BOARD.length ? findOnBoard(CURRENT_BOARD, o.name, o.school) : null;
+    const now = opp && opp.boardRank !== o.rank ? ` (now #${opp.boardRank})` : "";
+    const ped = opp && opp.nationals.length ? `, ${bestNatLabel(opp).split(",")[0]}` : "";
+    return `#${o.rank ?? "?"} ${o.name}${now}${ped}`;
+  }).join("; ");
+}
+
+// this season's record: FloWrestling if attached, otherwise a record in the comment that isn't "last season"
+function seasonRecord(w) {
+  const p = typeof profileOf === "function" ? profileOf(w) : null;
+  if (p) { const s = profileSummary(p.parsed); if (s.season.w + s.season.l) return { w: s.season.w, l: s.season.l, src: "FloWrestling" }; }
+  const r = w.records.find(x => !/last\s+season/i.test(x));
+  if (r) { const [a, b] = r.split("-").map(Number); return { w: a, l: b, src: "comment" }; }
+  return null;
+}
+function winPct(w) { const r = seasonRecord(w); return r && r.w + r.l ? r.w / (r.w + r.l) : null; }
+
+// this season's tournament placings: champion 3, finalist 2, other placings 1
+function placePoints(text) {
+  if (/champ/i.test(text)) return 3;
+  if (/finalist|runner[- ]?up|\b2nd\b/i.test(text)) return 2;
+  const m = text.match(/\b(\d)(?:st|nd|rd|th)\b/);
+  return m ? (+m[1] === 1 ? 3 : +m[1] === 2 ? 2 : 1) : 1;
+}
+function seasonFinishes(w) {
+  const list = w.tournaments.map(t => ({ label: t, pts: placePoints(t) }));
+  const p = typeof profileOf === "function" ? profileOf(w) : null;
+  if (p) {
+    const cur = seasonOf(TODAY());
+    for (const e of profileSummary(p.parsed).events) {
+      const t = Date.parse(e.date);
+      if (!e.finish || isNaN(t) || seasonOf(new Date(t)) !== cur || e.nationals) continue;
+      if (list.some(x => x.label.toLowerCase().includes(e.name.toLowerCase().split(" ")[0]))) continue;
+      list.push({ label: `${e.name} ${ordinal(e.finish)}`, pts: e.finish === 1 ? 3 : e.finish === 2 ? 2 : 1 });
+    }
+  }
+  return list;
+}
+
+// criteria in the coach's order
 const CRITERIA = {
   primary: [
-    { key: "nat", label: "Past nationals", val: bestNationals, show: bestNatLabel },
-    { key: "h2h", label: "Wins over ranked NAIA", val: w => w.h2hWins.length, show: w => fmtOpps(w.h2hWins) },
-    { key: "com", label: "Common-opp. wins over ranked", val: w => w.commonWins.length, show: w => fmtOpps(w.commonWins) },
+    { key: "sig", margin: 3, label: "Significant wins (over ranked)", val: w => winsValue(w.h2hWins), show: w => fmtWins(w.h2hWins) },
+    { key: "nat", margin: 8, label: "Prior nationals", val: bestNationals, show: bestNatLabel },
+    { key: "com", margin: 3, label: "Common-opponent wins", val: w => winsValue(w.commonWins), show: w => fmtWins(w.commonWins) },
   ],
   secondary: [
-    { key: "trn", label: "Quality tournament finishes", val: w => w.tournaments.length, show: w => w.tournaments.join(", ") || "none" },
-    { key: "los", label: "Listed losses (fewer is better)", val: w => -w.losses.length, show: w => w.losses.join(", ") || "none" },
+    { key: "wl", label: "Win/loss this season", val: w => winPct(w),
+      show: w => { const r = seasonRecord(w); return r ? `${r.w}-${r.l} (${Math.round(100 * r.w / Math.max(1, r.w + r.l))}%, ${r.src})` : "unknown"; } },
+    { key: "trn", label: "Tournament finishes this season", val: w => seasonFinishes(w).reduce((a, x) => a + x.pts, 0),
+      show: w => seasonFinishes(w).map(x => x.label).join(", ") || "none" },
   ],
 };
 function fmtOpps(list) { return list.length ? list.map(o => `#${o.rank} ${o.name}`).join(", ") : "none"; }
 
+// a criterion's values for two wrestlers; if either is unknown, call it even
+function critVals(c, a, b) {
+  const x = c.val(a), y = c.val(b);
+  return x == null || y == null ? [0, 0] : [x, y];
+}
 function compare(a, b) {
   const rows = [];
   const ab = beat(a, b), ba = beat(b, a);
@@ -584,13 +681,13 @@ function compare(a, b) {
   let pScore = 0, sScore = 0;
   const reasons = [];
   for (const c of CRITERIA.primary) {
-    const va = c.val(a), vb = c.val(b);
+    const [va, vb] = critVals(c, a, b);
     const edge = va > vb ? "a" : vb > va ? "b" : null;
     if (edge) { pScore += edge === "a" ? 1 : -1; reasons.push(`${c.label}: ${edge === "a" ? a.name : b.name}`); }
     rows.push({ label: c.label, a: c.show(a), b: c.show(b), edge, tier: "primary" });
   }
   for (const c of CRITERIA.secondary) {
-    const va = c.val(a), vb = c.val(b);
+    const [va, vb] = critVals(c, a, b);
     const edge = va > vb ? "a" : vb > va ? "b" : null;
     if (edge) sScore += edge === "a" ? 1 : -1;
     rows.push({ label: c.label, a: c.show(a), b: c.show(b), edge, tier: "secondary" });
@@ -608,7 +705,7 @@ function compare(a, b) {
     winner = sScore > 0 ? a : b; basis = "Secondary criteria";
     if (reasons.length) reasons.push("Primary criteria split evenly, so secondary criteria decide");
     for (const c of CRITERIA.secondary) {
-      const va = c.val(a), vb = c.val(b);
+      const [va, vb] = critVals(c, a, b);
       if (va !== vb) reasons.push(`${c.label}: ${va > vb ? a.name : b.name}`);
     }
   } else {
@@ -654,7 +751,7 @@ function parseNatList(s) {
     const y = (x.match(/\d{4}/) || [""])[0];
     const rest = x.replace(y, "").trim();
     if (/champ/i.test(rest)) return natEntry(y, "champion", 1);
-    if (/blood|BR\b/i.test(rest)) return natEntry(y, "blood round", null);
+    if (/blood|BR\b|round of 12|R12/i.test(rest)) return natEntry(y, "blood round", null);
     if (/NQ|qual/i.test(rest)) return natEntry(y, "qualifier", null);
     const p = rest.match(/(\d+)/);
     return natEntry(y, "placer", p ? +p[1] : null);
@@ -1018,14 +1115,16 @@ function h2hFacts(a, b) {
 }
 
 // lower-ranked wrestler is at least as good on every primary criterion and better on at least one
+// lower-ranked wrestler is clearly better on at least one primary criterion and not clearly worse on any
 function resumeInversion(hi, lo) {
-  const rows = CRITERIA.primary.map(c => ({ label: c.label, hi: c.val(hi), lo: c.val(lo), showHi: c.show(hi), showLo: c.show(lo) }));
-  const allAtLeast = rows.every(r => r.lo >= r.hi);
-  const better = rows.filter(r => r.lo > r.hi);
-  return allAtLeast && better.length ? { rows, better } : null;
+  const rows = CRITERIA.primary.map(c => ({ key: c.key, label: c.label, hi: c.val(hi), lo: c.val(lo), showHi: c.show(hi), showLo: c.show(lo), margin: c.margin || 0 }));
+  const notWorse = rows.every(r => r.lo >= r.hi - r.margin / 2);
+  const better = rows.filter(r => r.lo - r.hi >= Math.max(r.margin, 0.01));
+  return notWorse && better.length ? { rows, better } : null;
 }
 
 function buildEvidence(board, base) {
+  CURRENT_BOARD = board;
   const items = [];
   const add = (level, kind, question, facts, ws) => items.push({ level, kind, question, facts, wrestlers: ws,
     conferences: [...new Set(ws.map(confOf))], id: kind + ":" + ws.map(w => w.name).join("|") });
@@ -1076,7 +1175,7 @@ function buildEvidence(board, base) {
     const inv = resumeInversion(hi, lo);
     if (!inv) continue;
     add("worth", "Resume favors the lower-ranked wrestler",
-      `Why is ${tag(hi)} ahead of ${tag(lo)} when ${lo.name} is as good or better on every primary criterion?`,
+      `Why is ${tag(hi)} ahead of ${tag(lo)} when ${lo.name} has the stronger ${inv.better.map(r => r.label.replace(/\s*\(.*\)$/, "").toLowerCase()).join(" and ")} and isn't weaker on the other primary criteria?`,
       inv.rows.map(r => `${r.label}: ${lo.name} ${r.showLo}; ${hi.name} ${r.showHi}`), [hi, lo]);
   }
 
@@ -1119,6 +1218,32 @@ function buildEvidence(board, base) {
   return items.sort((x, y) => order[x.level] - order[y.level]);
 }
 
+// evidence from rater ballots: outlier votes, and raters applying their logic unevenly
+function ballotEvidence(rows, raters, board, homeRater) {
+  const items = [];
+  const add = (level, kind, question, facts, names, conf) => items.push({ level, kind, question, facts,
+    wrestlers: names.map(n => ({ name: n })), conferences: conf, id: kind + ":" + question });
+  for (const o of ballotOutliers(rows, raters)) {
+    const q = outlierQuestion(o);
+    add(o.rater === homeRater ? "context" : "worth", `Outlier vote by ${o.rater}`, q.question,
+      [...q.facts, o.rater === homeRater ? "This is your conference's own ballot; expect to be asked about it." : ""].filter(Boolean),
+      [o.w.name], [o.rater]);
+  }
+  if (board && board.length) {
+    for (const c of raterLogicChecks(rows, raters, board)) {
+      const others = c.by.filter(r => r !== homeRater);
+      if (!others.length) continue;
+      const what = c.inv.better.map(r => r.label.replace(/\s*\(.*\)$/, "").toLowerCase()).join(" and ");
+      const per = c.by.map(r => `${r}: ${c.hi.name} #${c.hiRow.ranks[r]}, ${c.lo.name} ${c.loRow.ranks[r] ? "#" + c.loRow.ranks[r] : "left off"}`);
+      add("worth", "Same logic not applied",
+        `${others.length} of ${raters.length - 1} other raters put ${c.hi.name} ahead of ${c.lo.name}, though ${c.lo.name} has the stronger ${what}. If ${c.hi.name}'s resume earns that spot, why doesn't ${c.lo.name}'s?`,
+        [...c.inv.rows.map(r => `${r.label}: ${c.lo.name} ${r.showLo}; ${c.hi.name} ${r.showHi}`), `Ballots: ${per.join("; ")}.`],
+        [c.hi.name, c.lo.name], others);
+    }
+  }
+  return items;
+}
+
 const LEVEL_LABEL = { strong: "Strong evidence", worth: "Worth asking", context: "For context" };
 
 function evidenceText(items, weight, dateStr) {
@@ -1137,6 +1262,147 @@ function evidenceRows(items, weight) {
     it.wrestlers.map(w => w.name).join("; "), it.conferences.join("; ")]);
 }
 const EVIDENCE_COLS = ["Weight", "Level", "Type", "Question", "Evidence", "Wrestlers", "Conference rankings"];
+
+// ================================================= Rater ballots (every conference's ranking of every wrestler)
+const UNRANKED = 27;   // left off a ballot counts as just past the last spot
+const DEFAULT_HOME_TEAMS = ["Southern Oregon", "Eastern Oregon", "Corban", "Providence (Mont.)", "Montana State-Northern",
+  "Evergreen State", "Simpson (Calif.)", "Embry-Riddle (Ariz.)", "Arizona Christian", "Westcliff", "Hope International"];
+
+function fixMojibake(s) { try { return /Ã|Â/.test(s) ? decodeURIComponent(escape(s)) : s; } catch { return s; } }
+function titleCase(s) { return s === s.toLowerCase() ? s.replace(/\b[a-z]/g, c => c.toUpperCase()) : s; }
+
+function isBallotSheet(rows) {
+  if (!rows.length) return false;
+  const h = rows[0].map(x => x.trim().toLowerCase());
+  return h[0] === "weight" && h.includes("team") && (h.includes("last name") || h.includes("wrestler")) && !h.includes("wins over ranked");
+}
+
+function parseBallotSheet(text) {
+  const rows = parseDelimited(text);
+  if (!isBallotSheet(rows)) return null;
+  const h = rows[0].map(x => x.trim());
+  const lower = h.map(x => x.toLowerCase());
+  const iW = lower.indexOf("weight"), iR = lower.indexOf("rank"), iF = lower.indexOf("first name"), iL = lower.indexOf("last name"),
+        iN = lower.indexOf("wrestler"), iT = lower.indexOf("team");
+  const fixed = new Set([iW, iR, iF, iL, iN, iT].filter(i => i >= 0));
+  const raterCols = h.map((x, i) => ({ name: x, i })).filter(c => !fixed.has(c.i) && c.name);
+  const weights = {};
+  for (const r of rows.slice(1)) {
+    const wt = String(r[iW] || "").trim();
+    if (!/^\d{3}$/.test(wt)) continue;
+    const name = fixMojibake(iN >= 0 ? String(r[iN] || "") : `${r[iF] || ""} ${r[iL] || ""}`).replace(/\s+/g, " ").trim();
+    if (!name) continue;
+    const pub = parseInt(String(r[iR] || ""), 10);
+    const ranks = {};
+    for (const c of raterCols) { const v = parseInt(String(r[c.i] || "").trim(), 10); ranks[c.name] = isNaN(v) || v <= 0 ? null : v; }
+    (weights[wt] ||= []).push({ name: titleCase(name), team: fixMojibake(String(r[iT] || "").trim()), pub: isNaN(pub) || pub <= 0 ? null : pub, ranks });
+  }
+  return { raters: raterCols.map(c => c.name), weights };
+}
+
+function median(a) { const s = [...a].sort((x, y) => x - y), n = s.length; return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : 0; }
+function rk(v) { return v || UNRANKED; }
+function othersMedian(w, rater, raters) { return median(raters.filter(r => r !== rater).map(r => rk(w.ranks[r]))); }
+// only spots that matter: someone has him in the top 20
+function relevant(v, m) { return v <= 20 || m <= 20; }
+function isHomeTeam(team, homeTeams) { const t = team.toLowerCase(); return homeTeams.some(h => h && t.includes(h.toLowerCase().replace(/\s*\(.*\)$/, ""))); }
+
+function raterStats(ballots, homeTeams) {
+  const { raters, weights } = ballots;
+  return raters.map(rt => {
+    const dev = [], home = [], away = [], leftOff = [];
+    for (const [wt, ws] of Object.entries(weights)) for (const w of ws) {
+      const v = rk(w.ranks[rt]), m = othersMedian(w, rt, raters);
+      if (relevant(v, m)) { dev.push(Math.abs(v - m)); (isHomeTeam(w.team, homeTeams) ? home : away).push(v - m); }
+      if (w.pub && w.pub <= 20 && !w.ranks[rt]) leftOff.push({ wt, w });
+    }
+    const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+    return { rater: rt, avgOff: mean(dev), homeVsOthers: mean(home), awayVsOthers: mean(away),
+             homeRelative: mean(home) - mean(away), nHome: home.length, leftOff };
+  });
+}
+
+function raterAgreement(ballots) {
+  const { raters, weights } = ballots, out = [];
+  for (let i = 0; i < raters.length; i++) for (let j = i + 1; j < raters.length; j++) {
+    const a = raters[i], b = raters[j], d = [];
+    for (const ws of Object.values(weights)) for (const w of ws) {
+      const va = rk(w.ranks[a]), vb = rk(w.ranks[b]);
+      if (Math.min(va, vb) <= 20) d.push(Math.abs(va - vb));
+    }
+    out.push({ a, b, avg: d.reduce((x, y) => x + y, 0) / (d.length || 1) });
+  }
+  return out.sort((x, y) => x.avg - y.avg);
+}
+
+// how a set of teams is treated by each rater, e.g. one school
+function teamTreatment(ballots, teamText) {
+  const { raters, weights } = ballots, t = teamText.toLowerCase();
+  return raters.map(rt => {
+    const d = [];
+    for (const ws of Object.values(weights)) for (const w of ws) if (w.team.toLowerCase().includes(t)) {
+      const v = rk(w.ranks[rt]), m = othersMedian(w, rt, raters);
+      if (relevant(v, m)) d.push(v - m);
+    }
+    return { rater: rt, avg: d.length ? d.reduce((x, y) => x + y, 0) / d.length : 0, n: d.length };
+  });
+}
+
+function ballotOutliers(rows, raters, minGap = 8) {
+  const out = [];
+  for (const w of rows) for (const rt of raters) {
+    const v = rk(w.ranks[rt]), m = othersMedian(w, rt, raters);
+    if (Math.abs(v - m) < minGap || Math.min(v, m) > 15) continue;
+    const others = raters.filter(r => r !== rt);
+    const rankedBy = others.filter(r => w.ranks[r]);
+    out.push({ w, rater: rt, rank: w.ranks[rt], othersMedian: m, gap: v - m, rankedBy, others });
+  }
+  return out.sort((x, y) => Math.abs(y.gap) - Math.abs(x.gap));
+}
+
+function fmtMedian(m) { return m >= UNRANKED ? "unranked" : Number.isInteger(m) ? `#${m}` : `#${Math.floor(m)}–${Math.ceil(m)}`; }
+function outlierQuestion(o) {
+  const w = o.w, rt = o.rater;
+  if (o.gap < 0 && o.othersMedian >= UNRANKED && o.rankedBy.length) {
+    return { question: `Why did ${rt} rank ${w.name} (${w.team}) #${o.rank} when most other raters left him off (only ${o.rankedBy.join(", ")} ranked him)?`,
+             facts: [`Other ballots: ${o.others.map(r => `${r} ${w.ranks[r] ? "#" + w.ranks[r] : "unranked"}`).join(", ")}.`] };
+  }
+  const theirs = o.others.map(r => `${r} ${w.ranks[r] ? "#" + w.ranks[r] : "unranked"}`).join(", ");
+  if (o.gap < 0) {
+    const q = o.rankedBy.length <= 2
+      ? `Why did ${rt} rank ${w.name} (${w.team}) #${o.rank} when ${o.rankedBy.length ? "only " + o.rankedBy.join(" and ") + " ranked him at all" : "no other rater ranked him at all"}?`
+      : `Why did ${rt} rank ${w.name} (${w.team}) #${o.rank} when the other raters' median is ${fmtMedian(o.othersMedian)}?`;
+    return { question: q, facts: [`Other ballots: ${theirs}.`] };
+  }
+  const q = o.rank
+    ? `Why did ${rt} rank ${w.name} (${w.team}) only #${o.rank} when the other raters' median is ${fmtMedian(o.othersMedian)}?`
+    : `Why did ${rt} leave ${w.name} (${w.team}) off entirely when the other raters' median is ${fmtMedian(o.othersMedian)}?`;
+  return { question: q, facts: [`Other ballots: ${theirs}.`] };
+}
+
+// a board wrestler for a ballot row (same last name, and team if it helps)
+function boardMatch(board, row) {
+  const hits = board.filter(w => lastName(w.name) === lastName(row.name));
+  if (hits.length <= 1) return hits[0] || null;
+  const t = row.team.toLowerCase();
+  return hits.find(w => w.team.toLowerCase().slice(0, 8) === t.slice(0, 8)) || hits[0];
+}
+
+// pairs where raters put X above Y (or leave Y off) although Y's resume is clearly stronger;
+// one entry per pair, listing which raters do it
+function raterLogicChecks(rows, raters, board) {
+  const out = [];
+  const matched = rows.map(r => ({ r, b: boardMatch(board, r) })).filter(x => x.b);
+  for (const hi of matched) for (const lo of matched) {
+    if (hi === lo || beat(hi.b, lo.b) || beat(lo.b, hi.b)) continue;
+    const inv = resumeInversion(hi.b, lo.b);
+    if (!inv) continue;
+    const by = raters.filter(rt => { const vh = hi.r.ranks[rt], vl = lo.r.ranks[rt]; return vh && vh <= 20 && (!vl || vl > vh); });
+    if (!by.length) continue;
+    out.push({ hi: hi.b, lo: lo.b, hiRow: hi.r, loRow: lo.r, by, inv });
+  }
+  return out.sort((x, y) => y.by.length - x.by.length);
+}
 // ---CORE-END---
 
 // ================================================================ UI
@@ -1213,6 +1479,7 @@ function updatePastePanel() {
 }
 
 function renderAll() {
+  CURRENT_BOARD = state.board;
   renderWeightStrip(); updatePastePanel();
   const st = loadStore();
   PROFILES = st.profiles;
@@ -1221,7 +1488,7 @@ function renderAll() {
   const ly = lastNationalsYear(), w1 = Math.round(yearWeight(ly - 1) * 100), w2 = Math.round(yearWeight(ly - 2) * 100);
   $("decayHint").textContent = `${ly} nationals counts fully, ${ly - 1} counts ${w1}%, ${ly - 2} counts ${w2}%.`;
   renderDiveSelector(); renderDive();
-  renderSheetInfo();
+  renderSheetInfo(); renderBallots();
   renderBoard(); renderFlags(); renderPairs(); renderCompareSelectors(); renderCompare(); renderChanges(); renderSaved();
   $("boardMeta").textContent = "";
 }
@@ -1305,10 +1572,17 @@ function renderFlags() {
   sel.value = evBaseChoice !== null && [...sel.options].some(o => o.value === evBaseChoice) ? evBaseChoice : latest;
 
   evidenceItems = state.board.length ? buildEvidence(state.board, evidenceBase()) : [];
+  const bal = ballotsStore();
+  if (bal && bal.weights[state.weight]) {
+    CURRENT_BOARD = state.board;
+    evidenceItems.push(...ballotEvidence(bal.weights[state.weight], bal.raters, state.board, homeSettings().rater));
+    const order = { strong: 0, worth: 1, context: 2 };
+    evidenceItems.sort((x, y) => order[x.level] - order[y.level]);
+  }
   const strong = evidenceItems.filter(x => x.level === "strong").length;
   const c = $("flagCount");
   c.textContent = strong; c.classList.toggle("hidden", !strong);
-  if (!state.board.length) { $("flagsWrap").innerHTML = '<p class="hint">Load a board first.</p>'; return; }
+  if (!state.board.length && !evidenceItems.length) { $("flagsWrap").innerHTML = '<p class="hint">Load a board or a ballot sheet first.</p>'; return; }
   if (!evidenceItems.length) {
     $("flagsWrap").innerHTML = `<p class="hint">Nothing inconsistent found. Only what's in the rater comments${Object.keys(PROFILES).length ? " and attached FloWrestling results" : ""} can be checked; attaching results in Deep dive finds more.</p>`;
     return;
@@ -1477,6 +1751,94 @@ function renderDive() {
     p.parsed.unparsed.map(l => `<div class="comment">${esc(l)}</div>`).join("");
   wrap.innerHTML = html;
 }
+
+// ---------------------------------------------------------------- ballots
+function ballotsStore() { return loadStore().ballots || null; }
+function homeSettings() {
+  const s = loadStore().ballotHome || {};
+  const b = ballotsStore();
+  const rater = s.rater && b && b.raters.includes(s.rater) ? s.rater : (b && b.raters.find(r => /cascade/i.test(r))) || (b ? b.raters[0] : "");
+  return { rater, teams: s.teams || DEFAULT_HOME_TEAMS };
+}
+function heatColor(gap) {
+  // gap = rater minus others' median; negative = rated higher than the room
+  const g = Math.max(-10, Math.min(10, gap));
+  if (Math.abs(g) < 2) return "";
+  const a = (Math.abs(g) - 1) / 9 * 0.55 + 0.08;
+  return g < 0 ? `background: rgba(30,107,69,${a.toFixed(2)})` : `background: rgba(166,50,42,${a.toFixed(2)})`;
+}
+function fmtGap(x) { return (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x).toFixed(1); }
+
+function renderBallots() {
+  const b = ballotsStore();
+  $("ballotInput").classList.toggle("hidden", !!b && !ballotEditing);
+  $("ballotNewBtn").classList.toggle("hidden", !b || ballotEditing);
+  const wrap = $("ballotWrap");
+  if (!b) { wrap.innerHTML = ""; return; }
+  const home = homeSettings();
+  const stats = raterStats(b, home.teams);
+  const agree = raterAgreement(b);
+  const weightsLoaded = Object.keys(b.weights).sort((x, y) => x - y);
+
+  let html = `<div class="row" style="margin:14px 0 4px; gap:18px">
+    <label>Your conference's rater <select id="homeRater">${b.raters.map(r => `<option ${r === home.rater ? "selected" : ""}>${esc(r)}</option>`).join("")}</select></label>
+    <label style="flex:1; min-width:280px">Teams in your conference (comma-separated; check this list)
+      <input type="text" id="homeTeams" value="${esc(home.teams.join(", "))}"></label>
+  </div>
+  <p class="hint">Loaded ${weightsLoaded.length} weights: ${weightsLoaded.join(", ")}. Imported ${new Date(b.importedAt).toLocaleDateString()}.</p>`;
+
+  // rater summary
+  const worstVsHome = [...stats].filter(x => x.rater !== home.rater).sort((x, y) => y.homeRelative - x.homeRelative);
+  html += `<h3>How each rater votes, all weights</h3>
+  <table class="rater-table"><thead><tr><th>Rater</th><th>Avg spots off the others</th><th>Your conference's wrestlers vs. his others</th><th>Consensus top 20 left off</th><th>Votes most like</th></tr></thead><tbody>`;
+  for (const st of [...stats].sort((x, y) => y.avgOff - x.avgOff)) {
+    const like = agree.filter(p => p.a === st.rater || p.b === st.rater)[0];
+    const likeName = like ? (like.a === st.rater ? like.b : like.a) : "";
+    const hr = st.homeRelative;
+    const hrText = Math.abs(hr) < 0.25 ? "about even" : hr > 0 ? `${hr.toFixed(1)} spots lower` : `${(-hr).toFixed(1)} spots higher`;
+    html += `<tr${st.rater === home.rater ? ' class="home"' : ""}><td><b>${esc(st.rater)}</b>${st.rater === home.rater ? ' <span class="chip gold">your conference</span>' : ""}</td>
+      <td>${st.avgOff.toFixed(1)}</td>
+      <td><span class="chip ${hr >= 1 ? "bad" : hr <= -1 ? "good" : ""}">${hrText}</span></td>
+      <td>${st.leftOff.length}${st.leftOff.length ? ` <span class="muted">${esc(st.leftOff.slice(0, 3).map(x => `${x.w.name} (${x.wt})`).join(", "))}${st.leftOff.length > 3 ? ", …" : ""}</span>` : ""}</td>
+      <td>${esc(likeName)}${like ? ` <span class="muted">(${like.avg.toFixed(1)} apart)</span>` : ""}</td></tr>`;
+  }
+  html += `</tbody></table>
+  <p class="hint" style="margin-top:8px">"Your conference's wrestlers vs. his others" compares how far a rater sits from the room on your conference's wrestlers with how far he sits on everyone else. A rater who is consistently tougher on your wrestlers shows a red number here.
+  ${worstVsHome[0] && worstVsHome[0].homeRelative >= 1 ? `The clearest case is ${esc(worstVsHome[0].rater)}.` : "No other rater is more than a spot tougher on your conference's wrestlers than on others."}</p>`;
+
+  // current weight heatmap
+  const rows = b.weights[state.weight];
+  html += `<h3>${esc(state.weight)} lb: every ballot</h3>`;
+  if (!rows) html += `<p class="hint">No ballots for ${esc(state.weight)} lb in the loaded sheet.</p>`;
+  else {
+    html += `<div class="legend"><span><i style="background:rgba(30,107,69,.45)"></i>Rated higher than the other raters</span>
+      <span><i style="background:rgba(166,50,42,.45)"></i>Rated lower</span><span>Outlined: 8 or more spots off</span><span>— left off the ballot</span></div>
+      <div style="overflow-x:auto"><table class="heat"><thead><tr><th class="l">Wrestler</th><th>Pub.</th>${b.raters.map(r => `<th>${esc(r)}</th>`).join("")}</tr></thead><tbody>`;
+    for (const w of rows) {
+      const isHome = isHomeTeam(w.team, home.teams);
+      html += `<tr${isHome ? ' class="home"' : ""}><td class="l"><b>${esc(w.name)}</b> <span class="team">${esc(w.team)}</span></td><td>${w.pub ?? "–"}</td>`;
+      for (const r of b.raters) {
+        const v = rk(w.ranks[r]), m = othersMedian(w, r, b.raters), gap = v - m;
+        const show = relevant(v, m);
+        html += `<td class="${show && Math.abs(gap) >= 8 ? "off" : ""}" style="${show ? heatColor(gap) : ""}" title="${esc(r)}: ${w.ranks[r] ? "#" + w.ranks[r] : "left off"}; others' median ${fmtMedian(m)}">${w.ranks[r] ?? "—"}</td>`;
+      }
+      html += "</tr>";
+    }
+    html += "</tbody></table></div>";
+    const outl = ballotOutliers(rows, b.raters);
+    html += `<h3>Outlier votes at ${esc(state.weight)} lb (${outl.length})</h3>` + (outl.length
+      ? outl.slice(0, 15).map(o => { const q = outlierQuestion(o); return `<div class="line">${esc(q.question)} <span class="muted">${esc(q.facts[0])}</span></div>`; }).join("")
+      + `<p class="hint" style="margin-top:8px">These also appear in the Evidence tab, where you can copy them.</p>`
+      : '<p class="hint">No votes 8 or more spots away from the other raters.</p>');
+  }
+
+  // pair agreement
+  html += `<h3>Who votes like whom</h3><div class="side">
+    <div><b>Most alike</b>${agree.slice(0, 5).map(p => `<div class="line">${esc(p.a)} and ${esc(p.b)} <span class="muted">${p.avg.toFixed(1)} spots apart on average</span></div>`).join("")}</div>
+    <div><b>Least alike</b>${agree.slice(-5).reverse().map(p => `<div class="line">${esc(p.a)} and ${esc(p.b)} <span class="muted">${p.avg.toFixed(1)} spots apart on average</span></div>`).join("")}</div></div>`;
+  wrap.innerHTML = html;
+}
+let ballotEditing = false;
 
 function snapshotsFor(weight) { return (loadStore().snapshots[weight] || []); }
 
@@ -1734,6 +2096,26 @@ $("decayInput").addEventListener("change", e => {
   const v = Math.min(90, Math.max(0, parseFloat(e.target.value) || 0));
   const s = loadStore(); s.settings = { ...(s.settings || {}), decay: v / 100 }; saveStore(s); renderAll();
 });
+function loadBallotText(text) {
+  const parsed = parseBallotSheet(text);
+  if (!parsed || !Object.keys(parsed.weights).length) { $("ballotMsg").textContent = "That doesn't look like a ballot sheet. The first row should start with Weight, Rank, First Name, Last Name, Team, then the rater columns."; return; }
+  const s = loadStore(); s.ballots = { ...parsed, importedAt: Date.now() }; saveStore(s);
+  ballotEditing = false; $("ballotPaste").value = "";
+  const n = Object.values(parsed.weights).reduce((a, x) => a + x.length, 0);
+  $("ballotMsg").textContent = `Loaded ${parsed.raters.length} raters' ballots for ${n} wrestlers.`;
+  renderAll();
+}
+$("ballotLoadBtn").addEventListener("click", () => loadBallotText($("ballotPaste").value));
+$("ballotUploadBtn").addEventListener("click", () => $("ballotFile").click());
+$("ballotFile").addEventListener("change", async e => { const f = e.target.files[0]; if (f) loadBallotText(await f.text()); e.target.value = ""; });
+$("ballotNewBtn").addEventListener("click", () => { ballotEditing = true; renderBallots(); });
+$("ballotWrap").addEventListener("change", e => {
+  if (e.target.id === "homeRater" || e.target.id === "homeTeams") {
+    const s = loadStore();
+    s.ballotHome = { rater: $("homeRater").value, teams: $("homeTeams").value.split(",").map(x => x.trim()).filter(Boolean) };
+    saveStore(s); renderAll();
+  }
+});
 $("evBase").addEventListener("change", e => { evBaseChoice = e.target.value; renderFlags(); });
 $("flagsWrap").addEventListener("change", e => {
   const b = e.target.closest("[data-ev]"); if (!b) return;
@@ -1801,6 +2183,7 @@ $("importFile").addEventListener("change", async e => {
     if (!data || typeof data.snapshots !== "object") throw new Error("bad file");
     data.profiles ||= {};
     if (data.settings) { const s0 = loadStore(); s0.settings = data.settings; saveStore(s0); }
+    if (data.ballots) { const s2 = loadStore(); if (!s2.ballots || s2.ballots.importedAt < data.ballots.importedAt) { s2.ballots = data.ballots; s2.ballotHome = data.ballotHome || s2.ballotHome; } saveStore(s2); }
     if (data.boards) { const s1 = loadStore(); s1.boards ||= {}; for (const [wt, bd] of Object.entries(data.boards)) if (!s1.boards[wt]) s1.boards[wt] = bd; saveStore(s1); }
     const s = loadStore();
     for (const [wt, list] of Object.entries(data.snapshots)) {
