@@ -153,6 +153,9 @@
   .capture li { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; font-size: 13.5px; border-bottom: 1px solid var(--rule-2); }
   .capture li a { color: var(--navy); white-space: nowrap; }
   @media (max-width: 800px) { .capture { grid-template-columns: 1fr; } }
+  .answer { padding: 10px 0; border-bottom: 1px solid var(--rule-2); }
+  .answer .q { font-weight: 600; font-size: 14.5px; }
+  .answer ul { margin: 5px 0 0 18px; padding: 0; font-size: 13.5px; color: var(--ink-2); }
   .sheet-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin-top: 8px; }
   @media (max-width: 800px) { .sheet-grid { grid-template-columns: 1fr; } }
 
@@ -289,6 +292,7 @@
       </div>
       <div id="captureQueue"></div>
     </div>
+    <div id="lastCapture" class="hint" style="margin-top:8px"></div>
     <p class="hint" style="margin-top:14px">Or paste by hand: on the profile, select from "Results" down through the last match, copy, and paste below.
       Attached results are used in flags, pair checks and comparisons.</p>
     <div class="row" style="margin-bottom:10px">
@@ -626,6 +630,17 @@ function winValue(o) {
   const pedigree = opp ? Math.max(0, ...opp.nationals.map(natScore)) / 10 : 0;
   return base + pedigree;
 }
+// wins over ranked opponents: from the rater comment, plus captured FloWrestling wins over anyone on the board
+function sigWins(w) {
+  const list = [...w.h2hWins];
+  const p = typeof profileOf === "function" ? profileOf(w) : null;
+  if (p && CURRENT_BOARD.length) for (const x of p.parsed.matches) {
+    if (x.result !== "W" || NON_CONTEST.has(x.winType)) continue;
+    const opp = CURRENT_BOARD.find(o => o !== w && sameWrestler(x.opponent, o));
+    if (opp && !list.some(o => lastName(o.name) === lastName(opp.name))) list.push({ rank: opp.boardRank, name: opp.name, school: opp.team, flo: true });
+  }
+  return list;
+}
 function winsValue(list) { return Math.round(list.reduce((a, o) => a + winValue(o), 0) * 10) / 10; }
 function fmtWins(list) {
   if (!list.length) return "none";
@@ -673,7 +688,7 @@ function seasonFinishes(w) {
 // criteria in the coach's order
 const CRITERIA = {
   primary: [
-    { key: "sig", margin: 3, label: "Significant wins (over ranked)", val: w => winsValue(w.h2hWins), show: w => fmtWins(w.h2hWins) },
+    { key: "sig", margin: 3, label: "Significant wins (over ranked)", val: w => winsValue(sigWins(w)), show: w => fmtWins(sigWins(w)) },
     { key: "nat", margin: 8, label: "Prior nationals", val: bestNationals, show: bestNatLabel },
     { key: "com", margin: 3, label: "Common-opponent wins", val: w => winsValue(w.commonWins), show: w => fmtWins(w.commonWins) },
   ],
@@ -921,6 +936,53 @@ function parseFloProfile(text) {
   return { events: events.filter(e => used.has(e.name + "|" + e.date)), matches, unparsed, hidden };
 }
 
+// The full Results tab lists one match per row, date first, grouped by season:
+//   2021-2022 / 03/05  L  Replay  DEC 4-1  E. Potter  Southern Oregon  2022 NAIA National Championships  Cons. Round 4  133
+const RESULT_CELL = /^(SV-\d|TB-\d|UTB|DEC|MD|TF|FALL|F|FF|MFF|M\s*FOR|FOR|DFF|INJ|DQ|NC)\b\s*(.*)$/i;
+function normWinType(t) { t = t.toUpperCase().replace(/\s+/g, " "); return t === "M FOR" ? "MFF" : t === "FOR" ? "FF" : t === "FALL" ? "F" : t; }
+function parseFloResultRows(text) {
+  const tokens = [];
+  for (const line of text.replace(/\r/g, "").split("\n")) for (const c of line.split("\t")) { const t = c.replace(/\u00a0/g, " ").trim(); if (t) tokens.push(t); }
+  const matches = [];
+  let season = null;
+  for (let i = 0; i < tokens.length; i++) {
+    const sm = tokens[i].match(/^(\d{4})\s*-\s*(\d{2}|\d{4})$/);
+    if (sm && !/^\d{1,2}-\d{1,2}$/.test(tokens[i])) { season = +sm[1]; continue; }
+    const dm = tokens[i].match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);
+    if (!dm || !/^[WL]$/.test(tokens[i + 1] || "")) continue;
+    let j = i + 2;
+    while (/^(replay|watch)$/i.test(tokens[j] || "")) j++;
+    const rc = (tokens[j] || "").match(RESULT_CELL);
+    if (!rc) continue;
+    const cells = tokens.slice(j + 1, j + 6);   // opponent, team, event, round, weight
+    if (cells.length < 4) continue;
+    const mon = +dm[1], day = +dm[2];
+    let year = dm[3] ? (+dm[3] < 100 ? 2000 + +dm[3] : +dm[3]) : season ? (mon >= 7 ? season : season + 1) : null;
+    const date = year ? new Date(year, mon - 1, day).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : `${mon}/${day}`;
+    const weight = /^\d{2,3}$/.test(cells[4] || "") ? cells[4] : "";
+    matches.push({ result: tokens[i + 1], opponent: cells[0].replace(/^\d+\.\s*/, ""), oppTeam: cells[1], winType: normWinType(rc[1]),
+                   score: rc[2].trim(), event: cells[2], round: cells[3], weight, date });
+    i = j + (weight ? 5 : 4);
+  }
+  const events = [];
+  for (const m of matches) {
+    let e = events.find(x => x.name === m.event && x.date === m.date);
+    if (!e) { e = { name: m.event, date: m.date, record: "", w: 0, l: 0 }; events.push(e); }
+    m.result === "W" ? e.w++ : e.l++; e.record = `${e.w}-${e.l}`;
+  }
+  return { events, matches, unparsed: [], hidden: 0 };
+}
+// combine two parses of the same page, keeping one copy of each match
+function mergeParses(a, b) {
+  const key = m => [m.result, normName(m.opponent), m.score, String(m.date).slice(0, 6)].join("|");
+  const seen = new Set(a.matches.map(key));
+  const extra = b.matches.filter(m => !seen.has(key(m)));
+  const evKey = e => e.name + "|" + e.date;
+  const evs = [...a.events];
+  for (const e of b.events) if (!evs.some(x => evKey(x) === evKey(e)) && extra.some(m => m.event === e.name && m.date === e.date)) evs.push(e);
+  return { events: evs, matches: [...a.matches, ...extra], unparsed: a.unparsed, hidden: (a.hidden || 0) + (b.hidden || 0) };
+}
+
 // a whole FloWrestling profile page (document.body.innerText): name, team, header stats and results
 function parseFloPage(text, url) {
   const lines = text.replace(/\r/g, "").split("\n").map(l => l.trim()).filter(Boolean);
@@ -940,12 +1002,11 @@ function parseFloPage(text, url) {
     seasonLabel: seasonLabelLine.replace(/ Record$/, ""),
     bonusPct: (after(/Bonus Win %$/i).match(/\d+/) || [null])[0],
   };
-  // results section: from the "Results" heading after the stats to the paywall notice or videos
-  let start = lines.findIndex((l, i) => /^results$/i.test(l) && i > anchor + 5);
-  if (start < 0) start = lines.findIndex(l => /^results$/i.test(l));
-  let end = lines.findIndex((l, i) => i > start && /^(upgrade to see all|videos$|teammates$|customer support$)/i.test(l));
-  const section = lines.slice(start < 0 ? 0 : start, end < 0 ? lines.length : end).join("\n");
-  const parsed = parseFloProfile(section);
+  // everything up to the paywall notice or the footer, after the first match row (menus above it are harmless)
+  const firstRow = lines.findIndex(l => /^[WL]$/.test(l) || /^[WL](\t|\[)/.test(l) || /^\d{1,2}\/\d{1,2}(\t|$)/.test(l));
+  const end = lines.findIndex((l, i) => i > firstRow && /^(upgrade to see all|teammates$|customer support$)/i.test(l));
+  const section = lines.slice(0, end < 0 ? lines.length : end).join("\n");
+  const parsed = mergeParses(parseFloProfile(section), parseFloResultRows(section));
   parsed.stats = stats;
   const paywalled = lines.some(l => /^upgrade to see all/i.test(l)) || parsed.hidden > 0;
   return { name, team, stats, parsed, paywalled, url: url || "" };
@@ -1293,9 +1354,12 @@ function ballotEvidence(rows, raters, board, homeRater) {
     wrestlers: names.map(n => ({ name: n })), conferences: conf, id: kind + ":" + question });
   for (const o of ballotOutliers(rows, raters)) {
     const q = outlierQuestion(o);
-    add(o.rater === homeRater ? "context" : "worth", `Outlier vote by ${o.rater}`, q.question,
-      [...q.facts, o.rater === homeRater ? "This is your conference's own ballot; expect to be asked about it." : ""].filter(Boolean),
+    const a = answerOutlier(o, rows, raters, board || []);
+    const level = o.rater === homeRater ? "context" : VERDICT_LEVEL[a.verdict];
+    add(level, `Outlier vote by ${o.rater}`, q.question,
+      [`Answer: ${VERDICT[a.verdict][0]}.`, ...a.lines, ...q.facts, o.rater === homeRater ? "This is your conference's own ballot; expect to be asked about it." : ""].filter(Boolean),
       [o.w.name], [o.rater]);
+    items[items.length - 1].verdict = a.verdict;
   }
   if (board && board.length) {
     for (const c of raterLogicChecks(rows, raters, board)) {
@@ -1520,6 +1584,89 @@ function leanSummary(trend, rater) {
   const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
   return { avg, n: vals.length, lower: vals.filter(v => v >= 0.5).length, higher: vals.filter(v => v <= -0.5).length, vals };
 }
+
+// ================================================= Answering the ballot questions
+function wrestlerFor(row, board) {
+  const b = boardMatch(board, row);
+  if (b) return b;
+  const w = blankWrestler(); w.name = row.name; w.team = row.team; w.boardRank = row.pub || 99; w.id = "ballot-" + row.name;
+  return w;
+}
+function hasEvidence(w) {
+  return !!(w.h2hWins.length || w.nationals.length || w.commonWins.length || w.records.length || (typeof profileOf === "function" && profileOf(w)));
+}
+// which of two wrestlers the results favor: head-to-head first, then the primary criteria
+function judgePair(x, y) {
+  const xy = beat(x, y), yx = beat(y, x);
+  const h2h = (a, b) => { const f = h2hFacts(a, b).find(t => t.startsWith("FloWrestling")); return f ? f.replace(/^FloWrestling: /, "") : `${a.name} beat ${b.name} (per the rater comments)`; };
+  if (xy && !yx) return { fav: x, strong: true, text: h2h(x, y) };
+  if (yx && !xy) return { fav: y, strong: true, text: h2h(y, x) };
+  if (xy && yx) {
+    const r = latestH2H(x, y);
+    if (r) return { fav: r.winner, strong: true, text: `${r.winner.name} won their most recent match (${r.winType} ${r.score}, ${r.event}, ${r.date})` };
+  }
+  const noData = [x, y].filter(w => !hasEvidence(w));
+  if (noData.length) return { fav: null, missing: noData, text: "" };   // missing results aren't a weak resume
+  const r = compare(x, y);
+  if (r.winner && r.basis === "Primary criteria") return { fav: r.winner, strong: false, text: `${r.winner.name} has the stronger resume (${r.reasons.join("; ")})` };
+  const missing = [x, y].filter(w => !hasEvidence(w));
+  return { fav: null, missing, text: missing.length ? "" : `${x.name} and ${y.name} have similar resumes` };
+}
+
+// verdict on one outlier vote: compare him with the wrestlers this rater moved him past (or below)
+function answerOutlier(o, rows, raters, board) {
+  const rt = o.rater, him = o.w, H = wrestlerFor(him, board);
+  const hisRater = rk(him.ranks[rt]), hisRoom = othersMedian(him, rt, raters);
+  const high = o.gap < 0;
+  let others = rows.filter(a => a !== him).filter(a => {
+    const ar = rk(a.ranks[rt]), am = othersMedian(a, rt, raters);
+    return high ? (ar > hisRater && am < hisRoom && am <= 26) : (ar < hisRater && am > hisRoom && ar <= 26);
+  });
+  others = others.sort((a, b) => Math.abs(rk(a.ranks[rt]) - hisRater) - Math.abs(rk(b.ranks[rt]) - hisRater)).slice(0, 6);
+  const sup = [], against = [], missing = new Set();
+  for (const a of others) {
+    const A = wrestlerFor(a, board);
+    const j = judgePair(H, A);
+    const where = `${rt} has ${him.name} ${him.ranks[rt] ? "#" + him.ranks[rt] : "off the ballot"} and ${a.name} ${a.ranks[rt] ? "#" + a.ranks[rt] : "off the ballot"}`;
+    if (!j.fav) { (j.missing || []).forEach(w => missing.add(w.name)); continue; }
+    const forHim = j.fav === H;
+    const line = { text: `${j.text}. ${where}.`, strong: j.strong };
+    ((high ? forHim : !forHim) ? sup : against).push(line);
+  }
+  const score = l => l.reduce((n, x) => n + (x.strong ? 2 : 1), 0);
+  let verdict;
+  if (!sup.length && !against.length) verdict = "unknown";
+  else if (score(against) > score(sup)) verdict = "no";
+  else if (score(sup) > score(against)) verdict = against.length ? "mixed" : "yes";
+  else verdict = "mixed";
+  const decided = sup.length + against.length;
+  const lines = [...against, ...sup].map(x => x.text);
+  if (others.length) lines.unshift(`Checked against the ${others.length} wrestler${others.length > 1 ? "s" : ""} on the other side of this vote; ${decided ? `${decided} had enough results to compare` : "none had enough results to compare yet"}.`);
+  if (missing.size) lines.push(`No results loaded yet for ${[...missing].slice(0, 5).join(", ")}${missing.size > 5 ? ", …" : ""}. Capturing their FloWrestling profiles would firm this up.`);
+  if (!others.length) lines.push("No wrestlers sit on the other side of this vote, so there's nothing to compare against.");
+  return { verdict, lines, compared: others.length };
+}
+
+// verdict on a rater moving someone out of step with the room since the previous rating
+function answerMove(m, prev, board) {
+  const W = wrestlerFor(m.w, board);
+  const p = profileOf(W);
+  if (!p) return { verdict: "unknown", lines: [`No FloWrestling results captured for ${m.w.name}, so it can't be checked what happened since "${prev.label}".`] };
+  const since = p.parsed.matches.filter(x => { const t = Date.parse(x.date); return !isNaN(t) && t >= prev.importedAt - 86400000; });
+  const contested = since.filter(x => !NON_CONTEST.has(x.winType));
+  const ls = contested.filter(x => x.result === "L"), ws = contested.filter(x => x.result === "W");
+  const fmt = x => `${fmtMatch(x)} vs ${x.opponent} (${x.date})`;
+  if (!since.length) return { verdict: "no", lines: [`${m.w.name} hasn't wrestled since "${prev.label}" according to his captured results, so nothing new explains the move.`] };
+  if (m.own > 0) {   // dropped
+    if (!ls.length) return { verdict: "no", lines: [`Since "${prev.label}" he went ${ws.length}-0: ${ws.map(fmt).join("; ")}. No losses to explain a drop.`] };
+    return { verdict: "mixed", lines: [`Since "${prev.label}" he lost ${ls.map(fmt).join("; ")}, which may explain some of the drop, but the other raters didn't move him as much.`] };
+  }
+  const big = ws.filter(x => CURRENT_BOARD.some(o => sameWrestler(x.opponent, o)));
+  if (big.length) return { verdict: "mixed", lines: [`Since "${prev.label}" he beat ${big.map(fmt).join("; ")}, which may explain some of the rise, but the other raters didn't move him as much.`] };
+  return { verdict: "no", lines: [`Since "${prev.label}": ${contested.map(fmt).join("; ") || "no contested matches"}. No wins over ranked wrestlers to explain a rise.`] };
+}
+const VERDICT = { yes: ["Supported by results", "good"], no: ["Not supported by results", "bad"], mixed: ["Partly supported", "warn"], unknown: ["Can't tell yet", ""] };
+const VERDICT_LEVEL = { no: "strong", mixed: "worth", unknown: "worth", yes: "context" };
 // ---CORE-END---
 
 // ================================================================ UI
@@ -1697,8 +1844,9 @@ function renderFlags() {
     const pv = ballotPrev();
     if (pv && pv.weights[state.weight]) for (const m of ballotMoves(pv.weights[state.weight], bal.weights[state.weight], bal.raters)) {
       const q = moveQuestion(m, pv.label);
-      evidenceItems.push({ level: m.rater === hs.rater ? "context" : "worth", kind: `Moved out of step by ${m.rater}`, question: q.question,
-        facts: q.facts, wrestlers: [{ name: m.w.name }], conferences: [m.rater], id: "move:" + q.question });
+      const a = answerMove(m, pv, state.board);
+      evidenceItems.push({ level: m.rater === hs.rater ? "context" : VERDICT_LEVEL[a.verdict], kind: `Moved out of step by ${m.rater}`, question: q.question,
+        facts: [`Answer: ${VERDICT[a.verdict][0]}.`, ...a.lines, ...q.facts], wrestlers: [{ name: m.w.name }], conferences: [m.rater], id: "move:" + q.question, verdict: a.verdict });
     }
     const hist = ballotHistory();
     if (hist.length >= 3) {
@@ -1735,7 +1883,7 @@ function renderFlags() {
     for (const it of group) {
       const checked = !evUnchecked.has(it.id) && !(level === "context" && !evUnchecked.has("+" + it.id));
       html += `<div class="ev"><input type="checkbox" data-ev="${esc(it.id)}" ${checked ? "checked" : ""} aria-label="Include in copy">
-        <div><div class="q">${esc(it.question)}</div>
+        <div><div class="q">${it.verdict ? `<span class="chip ${VERDICT[it.verdict][1]}">${VERDICT[it.verdict][0]}</span> ` : ""}${esc(it.question)}</div>
         <div class="meta">${esc(it.kind)}. Conference rankings involved: ${esc(it.conferences.join(", "))}</div>
         <ul>${it.facts.map(f => `<li>${esc(f)}</li>`).join("")}</ul></div></div>`;
     }
@@ -1844,6 +1992,10 @@ function bookmarkletHref() {
 }
 function renderCaptureQueue() {
   $("bookmarkletLink").href = bookmarkletHref();
+  const lc = loadStore().lastCapture;
+  $("lastCapture").innerHTML = lc ? `Last capture: <b>${esc(lc.name || "unknown page")}</b>, ${lc.matches} match${lc.matches === 1 ? "" : "es"} read${lc.hidden ? `, ${lc.hidden} hidden by the paywall` : ""}, ${new Date(lc.at).toLocaleString()}.
+    <button class="small secondary" id="copyCaptureBtn" type="button" style="margin-left:6px">Copy what was captured</button>
+    <span id="copyCaptureMsg"></span>` : "";
   const q = $("captureQueue");
   if (!state.board.length) { q.innerHTML = '<p class="hint">Load a board to get a checklist of wrestlers to capture.</p>'; return; }
   const missing = state.board.filter(w => !profileOf(w));
@@ -2029,12 +2181,14 @@ function renderBallots() {
     if (prev && prev.weights[state.weight]) {
       const moves = ballotMoves(prev.weights[state.weight], rows, b.raters);
       html += `<h3>${esc(state.weight)} lb: moved out of step with the room since "${esc(prev.label)}" (${moves.length})</h3>` + (moves.length
-        ? moves.slice(0, 15).map(m => { const q = moveQuestion(m, prev.label); return `<div class="line">${esc(q.question)}${m.rater === home.rater ? ' <span class="chip gold">your conference</span>' : ""}</div>`; }).join("")
+        ? moves.slice(0, 15).map(m => { const q = moveQuestion(m, prev.label); const a = answerMove(m, prev, state.board); return answerHtml(q.question, a, m.rater === home.rater); }).join("")
         : '<p class="hint">No rater moved anyone 4 or more spots differently from the rest of the room.</p>');
     }
+    CURRENT_BOARD = state.board;
     const outl = ballotOutliers(rows, b.raters);
-    html += `<h3>Outlier votes at ${esc(state.weight)} lb (${outl.length})</h3>` + (outl.length
-      ? outl.slice(0, 15).map(o => { const q = outlierQuestion(o); return `<div class="line">${esc(q.question)} <span class="muted">${esc(q.facts[0])}</span></div>`; }).join("")
+    html += `<h3>Outlier votes at ${esc(state.weight)} lb, answered (${outl.length})</h3>
+      <p class="hint">Each vote is checked against the wrestlers that rater moved him past (or below): head-to-head first, then significant wins, prior nationals and common opponents. The more wrestlers with captured results, the firmer the answers.</p>` + (outl.length
+      ? outl.slice(0, 15).map(o => { const q = outlierQuestion(o); const a = answerOutlier(o, rows, b.raters, state.board); return answerHtml(q.question, { ...a, lines: [...a.lines, q.facts[0]] }, o.rater === home.rater); }).join("")
       + `<p class="hint" style="margin-top:8px">These also appear in the Evidence tab, where you can copy them.</p>`
       : '<p class="hint">No votes 8 or more spots away from the other raters.</p>');
   }
@@ -2046,6 +2200,11 @@ function renderBallots() {
   wrap.innerHTML = html;
 }
 let ballotEditing = false;
+function answerHtml(question, a, isHome) {
+  const [label, cls] = VERDICT[a.verdict];
+  return `<div class="answer"><div class="q"><span class="chip ${cls}">${label}</span> ${esc(question)}${isHome ? ' <span class="chip gold">your conference</span>' : ""}</div>
+    <ul>${a.lines.map(l => `<li>${esc(l)}</li>`).join("")}</ul></div>`;
+}
 
 function snapshotsFor(weight) { return (loadStore().snapshots[weight] || []); }
 
@@ -2439,6 +2598,12 @@ function receiveFlo() {
   showTab("dive");
   if (!r.name) { $("diveMsg").textContent = "That page doesn't look like a wrestler's profile. Open the wrestler's page on FloWrestling and click the bookmark there."; renderAll(); return; }
   const s = loadStore();
+  s.lastCapture = { at: Date.now(), url: r.url, name: r.name, matches: r.parsed.matches.length, hidden: r.parsed.hidden || 0, text: payload.t.slice(0, 60000) };
+  if (!r.parsed.matches.length) {
+    saveStore(s); renderAll();
+    $("diveMsg").textContent = `Found ${r.name}'s page but no match rows on it. Open his Results tab (VIEW ALL) and click the bookmark again. If that still finds nothing, use "Copy what was captured" above and send it to whoever maintains this tool.`;
+    return;
+  }
   s.profiles[normName(r.name)] = { name: r.name, team: r.team, url: r.url, pastedAt: Date.now(), parsed: r.parsed, paywalled: r.paywalled, source: "flo" };
   saveStore(s);
   renderAll();
@@ -2448,6 +2613,13 @@ function receiveFlo() {
     (r.paywalled ? ", some hidden by FloWrestling's paywall" : "") + (w ? "." : `. He isn't on the ${state.weight} lb board, but his results are saved and will attach wherever he appears.`);
 }
 window.addEventListener("hashchange", receiveFlo);
+document.body.addEventListener("click", async e => {
+  if (e.target.id !== "copyCaptureBtn") return;
+  const lc = loadStore().lastCapture; if (!lc) return;
+  const text = `Rankings Helper capture\nURL: ${lc.url}\nRead: ${lc.matches} matches, ${lc.hidden} hidden\n\n${lc.text}`;
+  try { await navigator.clipboard.writeText(text); $("copyCaptureMsg").textContent = "Copied. Paste it into a message to send it."; }
+  catch { download("flo-capture.txt", text, "text/plain"); }
+});
 // another tab of the app saved something (e.g. a capture landed there): refresh what's shown here
 window.addEventListener("storage", e => {
   if (e.key !== STORE_KEY) return;
