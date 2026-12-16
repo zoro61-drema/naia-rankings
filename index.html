@@ -296,11 +296,12 @@
         <p class="hint">Paste or upload the sheet with every conference's ranking of every wrestler (columns: Weight, Rank, First Name, Last Name, Team, then one column per rater).
           Each rater is compared with the other raters' median for the same wrestler. A blank cell counts as left off the ballot.</p>
       </div>
-      <div class="row"><button class="small secondary" id="ballotNewBtn">Load a new sheet</button></div>
+      <div class="row"><button class="small" id="ballotNewBtn">Load new ballots</button></div>
     </div>
     <div id="ballotInput">
       <textarea id="ballotPaste" style="min-height:110px" placeholder="Weight	Rank	First Name	Last Name	Team	AMC/Sooner	Cascade	GPAC	..."></textarea>
       <div class="row" style="margin-top:10px; align-items:center">
+        <label style="flex-direction:row; align-items:center; gap:8px">Label <input type="text" id="ballotLabel" placeholder="e.g. Rating 4" style="width:140px"></label>
         <button class="small" id="ballotLoadBtn">Load ballots</button>
         <button class="small secondary" id="ballotUploadBtn" type="button">Upload CSV</button>
         <input type="file" id="ballotFile" accept=".csv,.tsv,.txt,text/csv" class="hidden">
@@ -1364,19 +1365,19 @@ function fmtMedian(m) { return m >= UNRANKED ? "unranked" : Number.isInteger(m) 
 function outlierQuestion(o) {
   const w = o.w, rt = o.rater;
   if (o.gap < 0 && o.othersMedian >= UNRANKED && o.rankedBy.length) {
-    return { question: `Why did ${rt} rank ${w.name} (${w.team}) #${o.rank} when most other raters left him off (only ${o.rankedBy.join(", ")} ranked him)?`,
+    return { question: `Why did ${rt} rank ${w.name} of ${w.team} #${o.rank} when most other raters left him off (only ${o.rankedBy.join(", ")} ranked him)?`,
              facts: [`Other ballots: ${o.others.map(r => `${r} ${w.ranks[r] ? "#" + w.ranks[r] : "unranked"}`).join(", ")}.`] };
   }
   const theirs = o.others.map(r => `${r} ${w.ranks[r] ? "#" + w.ranks[r] : "unranked"}`).join(", ");
   if (o.gap < 0) {
     const q = o.rankedBy.length <= 2
-      ? `Why did ${rt} rank ${w.name} (${w.team}) #${o.rank} when ${o.rankedBy.length ? "only " + o.rankedBy.join(" and ") + " ranked him at all" : "no other rater ranked him at all"}?`
-      : `Why did ${rt} rank ${w.name} (${w.team}) #${o.rank} when the other raters' median is ${fmtMedian(o.othersMedian)}?`;
+      ? `Why did ${rt} rank ${w.name} of ${w.team} #${o.rank} when ${o.rankedBy.length ? "only " + o.rankedBy.join(" and ") + " ranked him at all" : "no other rater ranked him at all"}?`
+      : `Why did ${rt} rank ${w.name} of ${w.team} #${o.rank} when the other raters' median is ${fmtMedian(o.othersMedian)}?`;
     return { question: q, facts: [`Other ballots: ${theirs}.`] };
   }
   const q = o.rank
-    ? `Why did ${rt} rank ${w.name} (${w.team}) only #${o.rank} when the other raters' median is ${fmtMedian(o.othersMedian)}?`
-    : `Why did ${rt} leave ${w.name} (${w.team}) off entirely when the other raters' median is ${fmtMedian(o.othersMedian)}?`;
+    ? `Why did ${rt} rank ${w.name} of ${w.team} only #${o.rank} when the other raters' median is ${fmtMedian(o.othersMedian)}?`
+    : `Why did ${rt} leave ${w.name} of ${w.team} off entirely when the other raters' median is ${fmtMedian(o.othersMedian)}?`;
   return { question: q, facts: [`Other ballots: ${theirs}.`] };
 }
 
@@ -1402,6 +1403,55 @@ function raterLogicChecks(rows, raters, board) {
     out.push({ hi: hi.b, lo: lo.b, hiRow: hi.r, loRow: lo.r, by, inv });
   }
   return out.sort((x, y) => y.by.length - x.by.length);
+}
+
+// ================================================= Ballot history across ratings
+function ballotKey(w) { return normName(w.name) + "|" + w.team.toLowerCase().replace(/[^a-z]/g, "").slice(0, 10); }
+
+// a rater moving a wrestler differently from how the rest of the room moved him
+function ballotMoves(prevRows, curRows, raters, minStep = 4) {
+  const prev = new Map((prevRows || []).map(w => [ballotKey(w), w]));
+  const out = [];
+  for (const w of curRows || []) {
+    const p = prev.get(ballotKey(w));
+    if (!p) continue;
+    for (const rt of raters) {
+      if (!(rt in p.ranks)) continue;
+      const before = rk(p.ranks[rt]), after = rk(w.ranks[rt]);
+      if (Math.min(before, after) > 20) continue;
+      const mBefore = othersMedian(p, rt, raters), mAfter = othersMedian(w, rt, raters);
+      const own = after - before, room = mAfter - mBefore;   // positive = moved down
+      if (Math.abs(own - room) < minStep) continue;
+      out.push({ w, rater: rt, before: p.ranks[rt], after: w.ranks[rt], mBefore, mAfter, own, room, diff: own - room });
+    }
+  }
+  return out.sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
+}
+
+function moveQuestion(m, prevLabel) {
+  const r = v => v ? "#" + v : "off the ballot";
+  const dir = m.own > 0 ? "drop" : "move up";
+  const roomText = Math.abs(m.room) < 1 ? `the other raters kept him around ${fmtMedian(m.mAfter)}`
+    : `the other raters moved him from ${fmtMedian(m.mBefore)} to ${fmtMedian(m.mAfter)}`;
+  return {
+    question: m.own === 0
+      ? `Why did ${m.rater} keep ${m.w.name} of ${m.w.team} at ${r(m.after)} since "${prevLabel}" when ${roomText}?`
+      : `Why did ${m.rater} ${dir} ${m.w.name} of ${m.w.team} from ${r(m.before)} to ${r(m.after)} since "${prevLabel}" when ${roomText}?`,
+    facts: [`Every rater saw the same results; ${m.rater} moved him ${Math.abs(m.diff).toFixed(0)} spots ${m.diff > 0 ? "further down" : "further up"} than the room did.`],
+  };
+}
+
+// each rater's numbers in every saved rating, oldest first
+function raterTrend(history, homeTeams) {
+  return history.map(h => ({ label: h.label, at: h.importedAt, stats: Object.fromEntries(raterStats(h, homeTeams).map(s => [s.rater, s])) }));
+}
+
+// season-long lean against (or for) your conference's wrestlers
+function leanSummary(trend, rater) {
+  const vals = trend.map(t => t.stats[rater]).filter(s => s && s.nHome).map(s => s.homeRelative);
+  if (!vals.length) return null;
+  const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+  return { avg, n: vals.length, lower: vals.filter(v => v >= 0.5).length, higher: vals.filter(v => v <= -0.5).length, vals };
 }
 // ---CORE-END---
 
@@ -1575,7 +1625,26 @@ function renderFlags() {
   const bal = ballotsStore();
   if (bal && bal.weights[state.weight]) {
     CURRENT_BOARD = state.board;
-    evidenceItems.push(...ballotEvidence(bal.weights[state.weight], bal.raters, state.board, homeSettings().rater));
+    const hs = homeSettings();
+    evidenceItems.push(...ballotEvidence(bal.weights[state.weight], bal.raters, state.board, hs.rater));
+    const pv = ballotPrev();
+    if (pv && pv.weights[state.weight]) for (const m of ballotMoves(pv.weights[state.weight], bal.weights[state.weight], bal.raters)) {
+      const q = moveQuestion(m, pv.label);
+      evidenceItems.push({ level: m.rater === hs.rater ? "context" : "worth", kind: `Moved out of step by ${m.rater}`, question: q.question,
+        facts: q.facts, wrestlers: [{ name: m.w.name }], conferences: [m.rater], id: "move:" + q.question });
+    }
+    const hist = ballotHistory();
+    if (hist.length >= 3) {
+      const trend = raterTrend(hist, hs.teams);
+      for (const rt of bal.raters) {
+        if (rt === hs.rater) continue;
+        const ls = leanSummary(trend, rt);
+        if (!ls || ls.avg < 1 || ls.lower < ls.n - 1) continue;
+        evidenceItems.push({ level: "worth", kind: "Season-long lean", conferences: [rt], wrestlers: [], id: "lean:" + rt,
+          question: `${rt} has ranked your conference's wrestlers lower than his others in ${ls.lower} of ${ls.n} ratings (${ls.avg.toFixed(1)} spots on average, relative to the room). What is that based on?`,
+          facts: [`By rating: ${trend.map((t, i) => `${t.label} ${fmtGap(ls.vals[i] ?? 0)}`).join(", ")}.`, "Measured across all weights against the other raters' median for each wrestler."] });
+      }
+    }
     const order = { strong: 0, worth: 1, context: 2 };
     evidenceItems.sort((x, y) => order[x.level] - order[y.level]);
   }
@@ -1753,7 +1822,23 @@ function renderDive() {
 }
 
 // ---------------------------------------------------------------- ballots
-function ballotsStore() { return loadStore().ballots || null; }
+// every ballot sheet loaded, oldest first
+function ballotHistory() {
+  const s = loadStore();
+  if (!s.ballotHistory && s.ballots) {                       // older single-sheet format
+    s.ballotHistory = [{ ...s.ballots, label: s.ballots.label || "Rating 1" }]; delete s.ballots; saveStore(s);
+  }
+  return s.ballotHistory || [];
+}
+let ballotView = null;      // index being viewed; null = latest
+let ballotCompare = null;   // index to compare against; null = the one before the viewed one
+function viewIndex() { const h = ballotHistory(); return ballotView != null && ballotView < h.length ? ballotView : h.length - 1; }
+function ballotsStore() { const h = ballotHistory(); return h.length ? h[viewIndex()] : null; }
+function ballotPrev() {
+  const h = ballotHistory(), v = viewIndex();
+  if (ballotCompare != null && ballotCompare < h.length && ballotCompare !== v) return h[ballotCompare];
+  return v > 0 ? h[v - 1] : null;
+}
 function homeSettings() {
   const s = loadStore().ballotHome || {};
   const b = ballotsStore();
@@ -1780,7 +1865,15 @@ function renderBallots() {
   const agree = raterAgreement(b);
   const weightsLoaded = Object.keys(b.weights).sort((x, y) => x - y);
 
-  let html = `<div class="row" style="margin:14px 0 4px; gap:18px">
+  const hist = ballotHistory(), vi = viewIndex(), prev = ballotPrev();
+  const opts = sel => hist.map((h, i) => `<option value="${i}" ${i === sel ? "selected" : ""}>${esc(h.label)}, ${new Date(h.importedAt).toLocaleDateString()}</option>`).join("");
+  let html = `<div class="row" style="margin:6px 0 4px; gap:18px">
+    <label>Viewing <select id="ballotViewSel">${opts(vi)}</select></label>
+    <label>Compare with <select id="ballotCmpSel"><option value="">${vi > 0 ? "The rating before it" : "Nothing earlier"}</option>${hist.map((h, i) => i === vi ? "" : `<option value="${i}" ${ballotCompare === i ? "selected" : ""}>${esc(h.label)}</option>`).join("")}</select></label>
+    <span class="status">${hist.length} rating${hist.length > 1 ? "s" : ""} saved</span>
+    <button class="small secondary" id="ballotDelBtn" type="button">Delete this rating</button>
+  </div>
+  <div class="row" style="margin:14px 0 4px; gap:18px">
     <label>Your conference's rater <select id="homeRater">${b.raters.map(r => `<option ${r === home.rater ? "selected" : ""}>${esc(r)}</option>`).join("")}</select></label>
     <label style="flex:1; min-width:280px">Teams in your conference (comma-separated; check this list)
       <input type="text" id="homeTeams" value="${esc(home.teams.join(", "))}"></label>
@@ -1806,6 +1899,23 @@ function renderBallots() {
   <p class="hint" style="margin-top:8px">"Your conference's wrestlers vs. his others" compares how far a rater sits from the room on your conference's wrestlers with how far he sits on everyone else. A rater who is consistently tougher on your wrestlers shows a red number here.
   ${worstVsHome[0] && worstVsHome[0].homeRelative >= 1 ? `The clearest case is ${esc(worstVsHome[0].rater)}.` : "No other rater is more than a spot tougher on your conference's wrestlers than on others."}</p>`;
 
+  // season trend: lean against your conference, per rating
+  if (hist.length >= 2) {
+    const trend = raterTrend(hist, home.teams);
+    html += `<h3>Season trend: how each rater treats your conference's wrestlers</h3>
+      <p class="hint">Spots lower (red) or higher (green) than the rater ranks everyone else, compared with the room, in each rating.</p>
+      <div style="overflow-x:auto"><table class="heat"><thead><tr><th class="l">Rater</th>${trend.map(t => `<th>${esc(t.label)}</th>`).join("")}<th class="l">Over the season</th></tr></thead><tbody>`;
+    for (const rt of b.raters) {
+      const ls = leanSummary(trend, rt);
+      html += `<tr${rt === home.rater ? ' class="home"' : ""}><td class="l"><b>${esc(rt)}</b></td>` + trend.map(t => {
+        const st = t.stats[rt]; if (!st) return "<td>–</td>";
+        const v = st.homeRelative;
+        return `<td style="${heatColor(v * 3)}" title="${esc(t.label)}: ${v >= 0 ? v.toFixed(1) + " spots lower" : (-v).toFixed(1) + " spots higher"}">${fmtGap(v)}</td>`;
+      }).join("") + `<td class="l">${ls ? `${ls.avg >= 0 ? ls.avg.toFixed(1) + " lower" : (-ls.avg).toFixed(1) + " higher"} on average${ls.lower ? `; lower in ${ls.lower} of ${ls.n}` : ""}` : ""}</td></tr>`;
+    }
+    html += `</tbody></table></div>`;
+  }
+
   // current weight heatmap
   const rows = b.weights[state.weight];
   html += `<h3>${esc(state.weight)} lb: every ballot</h3>`;
@@ -1825,6 +1935,12 @@ function renderBallots() {
       html += "</tr>";
     }
     html += "</tbody></table></div>";
+    if (prev && prev.weights[state.weight]) {
+      const moves = ballotMoves(prev.weights[state.weight], rows, b.raters);
+      html += `<h3>${esc(state.weight)} lb: moved out of step with the room since "${esc(prev.label)}" (${moves.length})</h3>` + (moves.length
+        ? moves.slice(0, 15).map(m => { const q = moveQuestion(m, prev.label); return `<div class="line">${esc(q.question)}${m.rater === home.rater ? ' <span class="chip gold">your conference</span>' : ""}</div>`; }).join("")
+        : '<p class="hint">No rater moved anyone 4 or more spots differently from the rest of the room.</p>');
+    }
     const outl = ballotOutliers(rows, b.raters);
     html += `<h3>Outlier votes at ${esc(state.weight)} lb (${outl.length})</h3>` + (outl.length
       ? outl.slice(0, 15).map(o => { const q = outlierQuestion(o); return `<div class="line">${esc(q.question)} <span class="muted">${esc(q.facts[0])}</span></div>`; }).join("")
@@ -2099,17 +2215,34 @@ $("decayInput").addEventListener("change", e => {
 function loadBallotText(text) {
   const parsed = parseBallotSheet(text);
   if (!parsed || !Object.keys(parsed.weights).length) { $("ballotMsg").textContent = "That doesn't look like a ballot sheet. The first row should start with Weight, Rank, First Name, Last Name, Team, then the rater columns."; return; }
-  const s = loadStore(); s.ballots = { ...parsed, importedAt: Date.now() }; saveStore(s);
-  ballotEditing = false; $("ballotPaste").value = "";
+  const hist = ballotHistory();
+  const last = hist[hist.length - 1];
+  if (last && JSON.stringify(last.weights) === JSON.stringify(parsed.weights)) {
+    $("ballotMsg").textContent = `This sheet is identical to "${last.label}", so it wasn't added again.`; return;
+  }
+  const label = $("ballotLabel").value.trim() || `Rating ${hist.length + 1}`;
+  const s = loadStore();
+  s.ballotHistory = [...hist, { ...parsed, label, importedAt: Date.now() }];
+  saveStore(s);
+  ballotEditing = false; ballotView = null; ballotCompare = null; $("ballotPaste").value = ""; $("ballotLabel").value = "";
   const n = Object.values(parsed.weights).reduce((a, x) => a + x.length, 0);
-  $("ballotMsg").textContent = `Loaded ${parsed.raters.length} raters' ballots for ${n} wrestlers.`;
+  $("ballotMsg").textContent = `Saved "${label}": ${parsed.raters.length} raters' ballots for ${n} wrestlers.`;
   renderAll();
 }
 $("ballotLoadBtn").addEventListener("click", () => loadBallotText($("ballotPaste").value));
 $("ballotUploadBtn").addEventListener("click", () => $("ballotFile").click());
 $("ballotFile").addEventListener("change", async e => { const f = e.target.files[0]; if (f) loadBallotText(await f.text()); e.target.value = ""; });
-$("ballotNewBtn").addEventListener("click", () => { ballotEditing = true; renderBallots(); });
+$("ballotNewBtn").addEventListener("click", () => { ballotEditing = true; renderBallots(); $("ballotLabel").value = `Rating ${ballotHistory().length + 1}`; });
+$("ballotWrap").addEventListener("click", e => {
+  if (e.target.id !== "ballotDelBtn") return;
+  const h = ballotHistory(), i = viewIndex();
+  if (!confirm(`Delete the ballots saved as "${h[i].label}"?`)) return;
+  const s = loadStore(); s.ballotHistory = h.filter((_, j) => j !== i); saveStore(s);
+  ballotView = null; ballotCompare = null; renderAll();
+});
 $("ballotWrap").addEventListener("change", e => {
+  if (e.target.id === "ballotViewSel") { ballotView = +e.target.value; ballotCompare = null; renderAll(); return; }
+  if (e.target.id === "ballotCmpSel") { ballotCompare = e.target.value === "" ? null : +e.target.value; renderAll(); return; }
   if (e.target.id === "homeRater" || e.target.id === "homeTeams") {
     const s = loadStore();
     s.ballotHome = { rater: $("homeRater").value, teams: $("homeTeams").value.split(",").map(x => x.trim()).filter(Boolean) };
@@ -2183,7 +2316,13 @@ $("importFile").addEventListener("change", async e => {
     if (!data || typeof data.snapshots !== "object") throw new Error("bad file");
     data.profiles ||= {};
     if (data.settings) { const s0 = loadStore(); s0.settings = data.settings; saveStore(s0); }
-    if (data.ballots) { const s2 = loadStore(); if (!s2.ballots || s2.ballots.importedAt < data.ballots.importedAt) { s2.ballots = data.ballots; s2.ballotHome = data.ballotHome || s2.ballotHome; } saveStore(s2); }
+    const incoming = data.ballotHistory || (data.ballots ? [{ ...data.ballots, label: data.ballots.label || "Rating 1" }] : []);
+    if (incoming.length) {
+      ballotHistory();
+      const s2 = loadStore(); const have = new Set((s2.ballotHistory || []).map(h => h.importedAt));
+      s2.ballotHistory = [...(s2.ballotHistory || []), ...incoming.filter(h => !have.has(h.importedAt))].sort((a, b) => a.importedAt - b.importedAt);
+      s2.ballotHome = s2.ballotHome || data.ballotHome; saveStore(s2);
+    }
     if (data.boards) { const s1 = loadStore(); s1.boards ||= {}; for (const [wt, bd] of Object.entries(data.boards)) if (!s1.boards[wt]) s1.boards[wt] = bd; saveStore(s1); }
     const s = loadStore();
     for (const [wt, list] of Object.entries(data.snapshots)) {
