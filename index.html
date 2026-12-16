@@ -147,6 +147,12 @@
   .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-2); margin: 6px 0 10px; }
   .legend span i { display: inline-block; width: 14px; height: 12px; border-radius: 2px; vertical-align: -1px; margin-right: 5px; }
   .rater-table td, .rater-table th { padding: 8px 10px; }
+  .capture { display: grid; grid-template-columns: 1.1fr 1fr; gap: 24px; border: 1px solid var(--rule); border-radius: 6px; padding: 14px 16px; background: #fafbfc; margin-top: 8px; }
+  .capture .bm { display: inline-block; padding: 4px 10px; border-radius: 4px; background: var(--navy); color: #fff; text-decoration: none; font-weight: 600; cursor: grab; }
+  .capture ul { margin: 6px 0 0; padding: 0; list-style: none; max-height: 220px; overflow-y: auto; }
+  .capture li { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; font-size: 13.5px; border-bottom: 1px solid var(--rule-2); }
+  .capture li a { color: var(--navy); white-space: nowrap; }
+  @media (max-width: 800px) { .capture { grid-template-columns: 1fr; } }
   .sheet-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin-top: 8px; }
   @media (max-width: 800px) { .sheet-grid { grid-template-columns: 1fr; } }
 
@@ -273,8 +279,18 @@
   <!-- DEEP DIVE -->
   <section class="panel tabpane hidden" id="tab-dive">
     <h2>Deep dive</h2>
-    <p class="hint">Open the wrestler's FloWrestling profile, select the results (from "Results" down through the last match), copy, and paste below.
-      The results get attached to that wrestler and are used in flags, pair checks and comparisons.</p>
+    <div class="capture">
+      <div>
+        <b>One-click capture from FloWrestling</b>
+        <p class="hint" style="margin:4px 0 8px">Drag this button to your bookmarks bar once:
+          <a id="bookmarkletLink" class="bm" href="#" title="Drag me to your bookmarks bar">Send to Rankings Helper</a></p>
+        <p class="hint" style="margin:0">Then open any wrestler's FloWrestling profile (signed in, so all results show) and click the bookmark.
+          The results come straight here and attach to that wrestler. On a phone or a browser without a bookmarks bar, use the paste box below instead.</p>
+      </div>
+      <div id="captureQueue"></div>
+    </div>
+    <p class="hint" style="margin-top:14px">Or paste by hand: on the profile, select from "Results" down through the last match, copy, and paste below.
+      Attached results are used in flags, pair checks and comparisons.</p>
     <div class="row" style="margin-bottom:10px">
       <label>Wrestler <select id="diveWho"></select></label>
       <a id="floLink" href="#" target="_blank" rel="noopener" class="hint" style="padding-bottom:8px">Find on FloWrestling ↗</a>
@@ -624,6 +640,7 @@ function fmtWins(list) {
 // this season's record: FloWrestling if attached, otherwise a record in the comment that isn't "last season"
 function seasonRecord(w) {
   const p = typeof profileOf === "function" ? profileOf(w) : null;
+  if (p && p.parsed.stats && p.parsed.stats.season) return { ...p.parsed.stats.season, src: "FloWrestling" };
   if (p) { const s = profileSummary(p.parsed); if (s.season.w + s.season.l) return { w: s.season.w, l: s.season.l, src: "FloWrestling" }; }
   const r = w.records.find(x => !/last\s+season/i.test(x));
   if (r) { const [a, b] = r.split("-").map(Number); return { w: a, l: b, src: "comment" }; }
@@ -769,14 +786,14 @@ const WIN_TYPES = ["SV-1", "SV-2", "TB-1", "TB-2", "UTB", "DEC", "MFF", "DFF", "
 const WT_ALT = WIN_TYPES.map(t => t.replace("-", "\\-")).join("|");
 const SCORE = String.raw`\d{1,2}-\d{1,2}(?:\s*\d{1,2}:\d{2})?|\d{1,2}:\d{2}`;
 const REST_RE = new RegExp(String.raw`^([A-Z][A-Z0-9&.]*?)\s*(${WT_ALT})\s*(${SCORE})?\s*((?:[A-Z][a-z]|\d|---).*?)?\s*(\d{3})?\s*(?:Watch|Replay)?$`);
-const EVENT_RE = /^(.+?)\s*((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}(?:\s*-\s*\d{1,2})?,\s*\d{4})\s*(\d+-\d+)\s*Record\s*$/;
+const EVENT_RE = /^(.+?)\s*((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}(?:\s*-\s*\d{1,2})?,\s*\d{4})\s*(?:(\d+-\d+)\s*Record)?\s*$/;
 const NON_CONTEST = new Set(["FF", "MFF", "DFF", "INJ", "FOR", "DQ", "NC"]);
 const BONUS = new Set(["F", "FALL", "TF", "MD"]);
 
 function normName(s) { return String(s || "").toLowerCase().replace(/[^a-z\s'-]/g, "").replace(/\s+/g, " ").trim(); }
 
 const DATE_RE = /^(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}(?:\s*-\s*\d{1,2})?,\s*\d{4}$/;
-const HEADER_CELLS = new Set(["w/l", "opponent", "win type", "score", "round", "weight", "watch", "replay", "results", "team", "result", "date", "event", "rnd.", "wt."]);
+const HEADER_CELLS = new Set(["w/l", "opponent", "win type", "score", "round", "weight", "watch", "replay", "results", "team", "result", "date", "event", "rnd.", "wt.", "brackets", "view all"]);
 
 // When every cell lands on its own line, rebuild one tab-separated line per match and per event.
 function regroupCells(text) {
@@ -785,9 +802,18 @@ function regroupCells(text) {
   if (loneWL < 1) return text;
   const out = [];
   let row = null, pending = [];
+  // an event header is "name, date" optionally followed by "x-y Record"
+  const flushEvent = () => {
+    const di = pending.map(x => DATE_RE.test(x)).lastIndexOf(true);
+    if (di > 0) out.push(`${pending[di - 1]}\t${pending[di]}\t`);
+    pending = [];
+  };
   for (const t of tokens) {
     if (HEADER_CELLS.has(t.toLowerCase())) continue;
-    if (/^[WL]$/.test(t)) { if (row) out.push(row.join("\t")); row = [t]; continue; }
+    if (/^[WL]$/.test(t)) { if (row) out.push(row.join("\t")); else flushEvent(); row = [t]; continue; }
+    if (row && DATE_RE.test(t)) {            // a new event started right after a row with no weight
+      const name = row.pop(); out.push(row.join("\t")); row = null; pending = [name, t]; continue;
+    }
     if (row) {
       row.push(t);
       if (/^\d{2,3}$/.test(t) && row.length >= 5) { out.push(row.join("\t")); row = null; }
@@ -799,6 +825,7 @@ function regroupCells(text) {
       const inline = rec[1].trim();
       if (inline && DATE_RE.test(inline)) { date = inline; name = pending.pop() || ""; }
       else if (inline) { out.push(t); pending = []; continue; }
+      else if (!pending.length && /\t$/.test(out[out.length - 1] || "")) { out[out.length - 1] += `${rec[2]} Record`; continue; }
       else { date = DATE_RE.test(pending[pending.length - 1] || "") ? pending.pop() : ""; name = pending.pop() || ""; }
       out.push(`${name}\t${date}\t${rec[2]} Record`);
       pending = [];
@@ -850,6 +877,7 @@ function cellsToMatch(c) {
 function parseFloProfile(text) {
   const events = [], matches = [], unparsed = [];
   let ev = { name: "(no event header)", date: "", record: "" };
+  let hidden = 0;
   text = regroupCells(text);
   for (let raw of text.replace(/\r/g, "").split("\n")) {
     let line = raw.replace(/ /g, " ").trim();
@@ -860,7 +888,7 @@ function parseFloProfile(text) {
     const evLine = linkless.replace(/[\u0001\u0002]/g, "").replace(/\t+/g, " ");
     const em = evLine.match(EVENT_RE);
     if (em && !/^[WL]\u0001/.test(linkless)) {
-      ev = { name: em[1].trim(), date: em[2].replace(/\s+/g, " "), record: em[3] };
+      ev = { name: em[1].trim(), date: em[2].replace(/\s+/g, " "), record: em[3] || "" };
       events.push(ev);
       continue;
     }
@@ -881,13 +909,46 @@ function parseFloProfile(text) {
       }
       if (head && r) m = { result: head.result, opponent: head.opponent, oppTeam: r[1], winType: r[2], score: (r[3] || "").trim(), round: (r[4] || "").trim(), weight: r[5] || "" };
     }
+    if (m && (/^opponent name$/i.test(m.opponent) || (m.oppTeam === "TEAM" && /^0-0$/.test(m.score)))) { hidden++; continue; }
     if (m) {
       m.score = m.score.replace(/^(\d{1,2}-\d{1,2})(\d{1,2}:\d{2})$/, "$1 $2");
       matches.push({ ...m, event: ev.name, date: ev.date });
     }
     else if (/^[WL]/.test(line)) unparsed.push(line);
   }
-  return { events, matches, unparsed };
+  // events whose only rows were hidden placeholders aren't useful
+  const used = new Set(matches.map(x => x.event + "|" + x.date));
+  return { events: events.filter(e => used.has(e.name + "|" + e.date)), matches, unparsed, hidden };
+}
+
+// a whole FloWrestling profile page (document.body.innerText): name, team, header stats and results
+function parseFloPage(text, url) {
+  const lines = text.replace(/\r/g, "").split("\n").map(l => l.trim()).filter(Boolean);
+  let name = "", team = "";
+  const anchor = lines.findIndex(l => /^(claim profile|add to favorites|follow)$/i.test(l));
+  if (anchor >= 2) { name = lines[anchor - 2]; team = lines[anchor - 1].replace(/\s+(men's|women's)\s+wrestling$/i, ""); }
+  if (!name && url) {
+    const m = String(url).match(/\/people\/[^-\/]+-([a-z-]+?)(?:-[0-9a-f]{8,})?(?:[\/?#]|$)/i);
+    if (m) name = m[1].split("-").map(x => x[0].toUpperCase() + x.slice(1)).join(" ");
+  }
+  const after = (label) => { const i = lines.findIndex(l => label.test(l)); return i >= 0 ? lines[i + 1] : ""; };
+  const rec = s => { const m = String(s).match(/(\d+)\s*-\s*(\d+)/); return m ? { w: +m[1], l: +m[2] } : null; };
+  const seasonLabelLine = lines.find(l => /^\d{4}-\d{2} Record$/.test(l)) || "";
+  const stats = {
+    overall: rec(after(/^Overall Record$/i)),
+    season: rec(after(/^\d{4}-\d{2} Record$/)),
+    seasonLabel: seasonLabelLine.replace(/ Record$/, ""),
+    bonusPct: (after(/Bonus Win %$/i).match(/\d+/) || [null])[0],
+  };
+  // results section: from the "Results" heading after the stats to the paywall notice or videos
+  let start = lines.findIndex((l, i) => /^results$/i.test(l) && i > anchor + 5);
+  if (start < 0) start = lines.findIndex(l => /^results$/i.test(l));
+  let end = lines.findIndex((l, i) => i > start && /^(upgrade to see all|videos$|teammates$|customer support$)/i.test(l));
+  const section = lines.slice(start < 0 ? 0 : start, end < 0 ? lines.length : end).join("\n");
+  const parsed = parseFloProfile(section);
+  parsed.stats = stats;
+  const paywalled = lines.some(l => /^upgrade to see all/i.test(l)) || parsed.hidden > 0;
+  return { name, team, stats, parsed, paywalled, url: url || "" };
 }
 
 function placeFromRound(round, result) {
@@ -927,7 +988,13 @@ function profileSummary(p) {
 
 // profiles: { [normName]: {name, parsed} }, set by the UI
 let PROFILES = {};
-function profileOf(w) { return PROFILES[normName(w.name)] || null; }
+function profileOf(w) {
+  const exact = PROFILES[normName(w.name)];
+  if (exact) return exact;
+  const ln = lastName(w.name), t = String(w.team || "").toLowerCase().replace(/[^a-z]/g, "").slice(0, 8);
+  const hits = Object.values(PROFILES).filter(p => lastName(p.name) === ln && (!p.team || !t || p.team.toLowerCase().replace(/[^a-z]/g, "").slice(0, 8) === t));
+  return hits.length === 1 ? hits[0] : null;
+}
 function sameWrestler(oppName, w) {
   const a = normName(oppName), b = normName(w.name);
   if (a === b) return true;
@@ -1768,7 +1835,27 @@ function renderDiveSelector() {
 const WT_NAMES = { F: "Fall", FALL: "Fall", TF: "Tech fall", MD: "Major", DEC: "Decision", SV: "Sudden victory", "SV-1": "Sudden victory", "SV-2": "Sudden victory",
   TB: "Tiebreaker", "TB-1": "Tiebreaker", "TB-2": "Tiebreaker", UTB: "Ultimate TB", FF: "Forfeit", MFF: "Medical forfeit", DFF: "Forfeit", INJ: "Injury default", FOR: "Forfeit", DQ: "DQ", NC: "No contest" };
 
+function appUrl() { return location.href.split("#")[0]; }
+function bookmarkletHref() {
+  const code = `(()=>{if(!/flowrestling\\.org$/.test(location.hostname)){alert("Open a wrestler's FloWrestling profile first, then click this bookmark.");return}`
+    + `let t=document.body.innerText;const i=t.indexOf("\\nTeammates");if(i>0)t=t.slice(0,i);t=t.slice(0,120000);`
+    + `window.open(${JSON.stringify(appUrl())}+"#flo="+encodeURIComponent(JSON.stringify({v:1,u:location.href,t:t})),"rankingsHelper")})()`;
+  return "javascript:" + encodeURIComponent(code);
+}
+function renderCaptureQueue() {
+  $("bookmarkletLink").href = bookmarkletHref();
+  const q = $("captureQueue");
+  if (!state.board.length) { q.innerHTML = '<p class="hint">Load a board to get a checklist of wrestlers to capture.</p>'; return; }
+  const missing = state.board.filter(w => !profileOf(w));
+  const done = state.board.length - missing.length;
+  q.innerHTML = `<b>${esc(state.weight)} lb: ${done} of ${state.board.length} captured</b>` + (missing.length
+    ? `<ul>${missing.map(w => `<li><span>#${w.boardRank} ${esc(w.name)} <span class="team">${esc(w.team)}</span></span>
+        <a href="${esc(floSearchUrl(w.name))}" target="_blank" rel="noopener">Find on Flo ↗</a></li>`).join("")}</ul>`
+    : '<p class="hint" style="margin-top:6px">Everyone on this board has results attached.</p>');
+}
+
 function renderDive() {
+  renderCaptureQueue();
   const wrap = $("diveWrap");
   if (!state.board.length) { wrap.innerHTML = '<p class="hint">Parse a board first, then pick a wrestler.</p>'; return; }
   const w = state.board.find(x => x.id === $("diveWho").value);
@@ -1776,14 +1863,18 @@ function renderDive() {
   const p = profileOf(w);
   if (!p) { wrap.innerHTML = `<p class="hint">No FloWrestling results attached for ${esc(w.name)} yet.</p>`; return; }
   const s = profileSummary(p.parsed);
+  const fsSeason = p.parsed.stats && p.parsed.stats.season;
   const pct = n => Math.round(n * 100) + "%";
   let html = `<div class="stats">
-    <div class="stat"><div class="v">${s.season.w}-${s.season.l}</div><div class="k">This season (${esc(s.season.label)})</div></div>
-    <div class="stat"><div class="v">${s.w}-${s.l}</div><div class="k">All pasted results</div></div>
+    <div class="stat"><div class="v">${fsSeason ? `${fsSeason.w}-${fsSeason.l}` : `${s.season.w}-${s.season.l}`}</div><div class="k">This season (${esc(s.season.label)})${fsSeason ? ", from Flo" : ""}</div></div>
+    <div class="stat"><div class="v">${s.w}-${s.l}</div><div class="k">In the captured results</div></div>
     <div class="stat"><div class="v">${s.contestedW}-${s.contestedL}</div><div class="k">Contested matches</div></div>
-    <div class="stat"><div class="v">${pct(s.bonusRate)}</div><div class="k">Wins with bonus points (${s.bonus})</div></div>
+    <div class="stat"><div class="v">${p.parsed.stats && p.parsed.stats.bonusPct ? esc(p.parsed.stats.bonusPct) + "%" : pct(s.bonusRate)}</div><div class="k">Wins with bonus points${p.parsed.stats && p.parsed.stats.bonusPct ? " this season, from Flo" : ` (${s.bonus})`}</div></div>
     <div class="stat"><div class="v">${esc(s.weights.join(", ") || "-")}</div><div class="k">Weight</div></div></div>
-    <p class="hint">Results attached ${new Date(p.pastedAt).toLocaleDateString()}.</p>`;
+    <p class="hint">Results attached ${new Date(p.pastedAt).toLocaleDateString()}${p.url ? ` from <a href="${esc(p.url)}" target="_blank" rel="noopener">his Flo profile</a>` : ""}.</p>`;
+  const fs = p.parsed.stats;
+  if (fs && (fs.season || fs.overall)) html += `<p class="hint">Flo's own totals: ${fs.season ? `${esc(fs.seasonLabel || "this season")} ${fs.season.w}-${fs.season.l}` : ""}${fs.overall ? `, career ${fs.overall.w}-${fs.overall.l}` : ""}${fs.bonusPct ? `, ${esc(fs.bonusPct)}% bonus wins this season` : ""}. The season record uses these totals.</p>`;
+  if (p.paywalled) html += `<div class="flag warn">Only some of his results were visible when this was captured; FloWrestling shows the full list to signed-in subscribers. Capture again while signed in to get every match.</div>`;
   html += `<div>${Object.entries(s.byType).map(([t, n]) => `<span class="chip">${esc(WT_NAMES[t] || t)}: ${n}</span>`).join("")}</div>`;
 
   // vs the board
@@ -2337,6 +2428,35 @@ $("importFile").addEventListener("change", async e => {
   e.target.value = "";
 });
 
+// ---------------------------------------------------------------- receive from the bookmarklet
+function receiveFlo() {
+  if (!location.hash.startsWith("#flo=")) return;
+  let payload = null;
+  try { payload = JSON.parse(decodeURIComponent(location.hash.slice(5))); } catch { payload = null; }
+  history.replaceState(null, "", location.pathname + location.search);
+  if (!payload || typeof payload.t !== "string") { alertMsg("The FloWrestling capture couldn't be read. Try clicking the bookmark again."); return; }
+  const r = parseFloPage(payload.t, payload.u);
+  showTab("dive");
+  if (!r.name) { $("diveMsg").textContent = "That page doesn't look like a wrestler's profile. Open the wrestler's page on FloWrestling and click the bookmark there."; renderAll(); return; }
+  const s = loadStore();
+  s.profiles[normName(r.name)] = { name: r.name, team: r.team, url: r.url, pastedAt: Date.now(), parsed: r.parsed, paywalled: r.paywalled, source: "flo" };
+  saveStore(s);
+  renderAll();
+  const w = state.board.find(x => profileOf(x) && normName(profileOf(x).name) === normName(r.name));
+  if (w) { $("diveWho").value = w.id; renderDiveSelector(); renderDive(); }
+  $("diveMsg").textContent = `Captured ${r.name}${r.team ? " (" + r.team + ")" : ""}: ${r.parsed.matches.length} matches` +
+    (r.paywalled ? ", some hidden by FloWrestling's paywall" : "") + (w ? "." : `. He isn't on the ${state.weight} lb board, but his results are saved and will attach wherever he appears.`);
+}
+window.addEventListener("hashchange", receiveFlo);
+// another tab of the app saved something (e.g. a capture landed there): refresh what's shown here
+window.addEventListener("storage", e => {
+  if (e.key !== STORE_KEY) return;
+  const cur = (loadStore().boards || {})[state.weight];
+  if (cur && JSON.stringify(cur.board) !== JSON.stringify(state.board) && !state.editing) { state.board = cur.board; state.label = cur.label || ""; }
+  renderAll();
+});
+window.name = "rankingsHelper";   // lets the bookmark reuse this tab
+
 // restore last working board
 (function init() {
   const s = loadStore();
@@ -2349,6 +2469,7 @@ $("importFile").addEventListener("change", async e => {
   if (cur) { state.board = cur.board; state.label = cur.label || ""; }
   $("weight").value = state.weight; $("snapLabel").value = state.label;
   renderAll();
+  receiveFlo();
 })();
 </script>
 </body>
