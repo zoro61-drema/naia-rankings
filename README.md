@@ -9,7 +9,7 @@ Unofficial; not affiliated with or endorsed by the NAIA.
 1. On the rankings page, select the table from the **Order** header to the last **Points:** line and copy it.
 2. Open the app, pick the weight class, paste, and click **Parse board**.
 3. Check the tabs:
-   - **Board**: everything extracted from the raters' comments. Use ▲▼ to try a different order, or ✎ to fix anything the parser read wrong.
+   - **Board (our ranking)**: the order the criteria point to. Every wrestler gets a resume score built from rater comments and captured FloWrestling results (significant wins valued by the opponent's current rank and nationals pedigree, prior nationals including finishes read from Flo, common opponents, this season's record and tournament finishes, with older results counting less). Head-to-head comes first; otherwise a wrestler moves only on a clear resume gap. Each wrestler has a plain-English explanation of where we have him and why, with the evidence behind it. "How much each criterion counts" adjusts the weights. Use ▲▼ to adjust by hand (Reset to suggested undoes it), ✎ to fix anything that was read wrong, and Copy as ballot for submission.
    - **Evidence**: every place the board doesn't line up with results, resumes or the raters' own comments, written as questions for the ratings vote, with the facts and their sources. Copy the checked items as text for an email, or into a Google Sheet.
    - **Pair check**: each wrestler against the one directly below him.
    - **Compare two**: any two wrestlers side by side.
@@ -34,6 +34,37 @@ Everything runs in the browser. Pasted boards and snapshots are stored only in t
 
 Don't commit real pasted boards to this repo; the sample data in the app uses made-up names.
 
+## Project layout
+
+No build step: the browser loads the JavaScript modules directly.
+
+```
+index.html          page markup
+styles.css          all styles
+src/app.js          wires up buttons and starts the app
+src/core/           the logic, with no page code (parsers, scoring, ranking, ballots, evidence, sheets)
+src/ui/             one file per tab, plus shared state and page helpers
+tests/              automated tests and made-up sample data
+```
+
+## Running it locally
+
+Modules don't load from a file opened directly (file://), so serve the folder:
+
+```
+npm start          # or: python -m http.server 8000
+```
+
+Then open http://localhost:8000. The VS Code "Live Server" extension works too.
+
+## Tests
+
+```
+npm test
+```
+
+Uses Node's built-in test runner (Node 20 or newer); there's nothing to install. The sample data in `tests/fixtures` is made up. Don't add real pasted boards, ballots or FloWrestling pages to this repo.
+
 ## Deploying
 
-It's a single `index.html` with no build step. On GitHub: Settings → Pages → deploy from the `main` branch, root folder.
+GitHub Pages serves the repo as-is: Settings → Pages → deploy from the `main` branch, root folder.

@@ -1,0 +1,10 @@
+{
+  "name": "naia-rankings",
+  "private": true,
+  "type": "module",
+  "description": "Rankings Helper for NAIA wrestling raters. Static site, no build step.",
+  "scripts": {
+    "test": "node --test \"tests/*.test.js\"",
+    "start": "python3 -m http.server 8000"
+  }
+}
