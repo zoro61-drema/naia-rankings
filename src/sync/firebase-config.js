@@ -4,7 +4,7 @@
 export const firebaseConfig = {
   apiKey: "AIzaSyAnHxoSZhdsI3N9miyjQw2G6wu7n4wUOJg",
   authDomain: "rankings-helper.firebaseapp.com",
-  projectId: "rankings-helper.firebasestorage.app",
+  projectId: "rankings-helper",
   appId: "1:884044951419:web:9fbe0c206bb606d99157de",
 };
 
