@@ -1,6 +1,7 @@
 // What the page is showing and what's saved in this browser (boards per weight, snapshots, ballots, settings).
 import { DEFAULT_HOME_TEAMS } from "../core/ballots.js";
 import { $, alertMsg } from "./dom.js";
+import { afterSave } from "../sync/sync.js";
 
 // UI values that several modules read and change
 export const ui = { pasting: false, lastRanking: [], evidenceItems: [], evBaseChoice: null, ballotView: null, ballotCompare: null, ballotEditing: false };
@@ -24,6 +25,15 @@ export function loadStore() {
 }
 
 export function saveStore(s) {
+  let prev = null;
+  try { prev = JSON.parse(localStorage.getItem(STORE_KEY)); } catch {}
+  if (!writeLocal(s)) return false;
+  afterSave(prev, s);          // sends the change to the shared workspace, if there is one
+  return true;
+}
+
+// save in this browser only (used when changes arrive from the shared workspace)
+export function writeLocal(s) {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(s)); return true; }
   catch { alertMsg("Couldn't save to browser storage. Export a backup instead."); return false; }
 }

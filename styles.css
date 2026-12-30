@@ -172,3 +172,12 @@
     .crit { grid-template-columns: 110px 1fr 1fr; }
     .panel { padding: 14px; }
   }
+
+/* shared workspace bar */
+.sync { font-size: 13px; color: #c9d2e3; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sync-who { color: #8fa0bd; }
+.sync-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: #8fa0bd; }
+.sync-dot.on { background: #4ade80; } .sync-dot.wait { background: #fbbf24; } .sync-dot.bad { background: #f87171; }
+.sync-btn { font-size: 12px; padding: 4px 10px; background: transparent; border: 1px solid #4b5f86; color: #fff; }
+.sync-btn:hover { background: var(--navy-2); }
+.sync-btn.primary { background: var(--gold); border-color: var(--gold); }

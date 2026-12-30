@@ -1,0 +1,19 @@
+rules_version = '2';
+// Only people on the members list (config/members, field "emails") can read or change the workspace.
+// Add or remove coaches by editing that list in the Firebase console; no code change needed.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isMember() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() in get(/databases/$(database)/documents/config/members).data.emails;
+    }
+    match /workspaces/{workspace}/docs/{docId} {
+      allow read, write: if isMember();
+    }
+    match /config/members {
+      allow read: if isMember();
+      allow write: if false;          // edited only in the Firebase console
+    }
+  }
+}

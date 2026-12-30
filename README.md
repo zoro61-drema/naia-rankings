@@ -28,9 +28,13 @@ Unofficial; not affiliated with or endorsed by the NAIA.
 
 The tool suggests and flags. The rater makes the call.
 
+## Sharing with other coaches
+
+The app can use one shared workspace for Coach and the assistants: everyone signs in with Google and sees the same boards, FloWrestling captures, ballots, snapshots and settings, live. Only people on the workspace's members list can get in. See [SETUP-SHARING.md](SETUP-SHARING.md) for the one-time setup. Until it's set up, everything stays in each person's browser.
+
 ## Privacy
 
-Everything runs in the browser. Pasted boards and snapshots are stored only in that browser's local storage and are never sent anywhere. Use **Export backup** occasionally, since browsers can clear storage.
+Everything runs in the browser. Without the shared workspace, pasted boards and snapshots are stored only in that browser's local storage and are never sent anywhere. With it, they're stored in your own Firebase project, readable only by the members list. Use **Export backup** occasionally, since browsers can clear storage.
 
 Don't commit real pasted boards to this repo; the sample data in the app uses made-up names.
 
@@ -43,8 +47,10 @@ index.html          page markup
 styles.css          all styles
 src/app.js          wires up buttons and starts the app
 src/core/           the logic, with no page code (parsers, scoring, ranking, ballots, evidence, sheets)
+src/sync/           the shared workspace: Firebase sign-in and keeping everyone's copy in step
 src/ui/             one file per tab, plus shared state and page helpers
 tests/              automated tests and made-up sample data
+firestore.rules     who can read and write the shared workspace
 ```
 
 ## Running it locally

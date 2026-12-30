@@ -1,4 +1,6 @@
 // Wires the page together: event handlers and startup.
+import { startSync } from "./sync/sync.js";
+import { renderSyncBar } from "./ui/sync-bar.js";
 import { ctx, DEFAULT_WEIGHTS } from "./core/ctx.js";
 import { extractEvidence, parseBoard, parseNatList, parseOppList } from "./core/board-parser.js";
 import { compare } from "./core/criteria.js";
@@ -17,7 +19,7 @@ import { renderFlags, selectedEvidence } from "./ui/evidence-tab.js";
 import { renderAll } from "./ui/render.js";
 import { SAMPLE, SAMPLE_PROFILES } from "./ui/samples.js";
 import { importSheetText } from "./ui/sheets-tab.js";
-import { STORE_KEY, WEIGHTS, ballotHistory, evUnchecked, loadStore, persistWorking, saveStore, state, switchWeight, ui, viewIndex } from "./ui/state.js";
+import { STORE_KEY, WEIGHTS, ballotHistory, evUnchecked, loadStore, persistWorking, saveStore, state, switchWeight, ui, viewIndex, writeLocal } from "./ui/state.js";
 
 
 $("weightStrip").addEventListener("click", e => {
@@ -286,12 +288,18 @@ document.body.addEventListener("click", async e => {
 });
 
 // another tab of the app saved something (e.g. a capture landed there): refresh what's shown here
-window.addEventListener("storage", e => {
-  if (e.key !== STORE_KEY) return;
+// another tab, or another coach through the shared workspace, saved something: show it here
+function refreshFromStore() {
   const cur = (loadStore().boards || {})[state.weight];
-  if (cur && JSON.stringify(cur.board) !== JSON.stringify(state.board) && !state.editing) { state.board = cur.board; state.label = cur.label || ""; }
+  if (!state.editing) {
+    state.board = cur ? cur.board : [];
+    state.label = cur ? cur.label || "" : "";
+    state.ourOrder = cur ? cur.ourOrder || null : null;
+    $("snapLabel").value = state.label;
+  }
   renderAll();
-});
+}
+window.addEventListener("storage", e => { if (e.key === STORE_KEY) refreshFromStore(); });
 
 window.name = "rankingsHelper";   // lets the bookmark reuse this tab
 
@@ -308,4 +316,8 @@ window.name = "rankingsHelper";   // lets the bookmark reuse this tab
   $("weight").value = state.weight; $("snapLabel").value = state.label;
   renderAll();
   receiveFlo();
+  startSync({
+    getStore: loadStore, setStore: writeLocal, onRemote: refreshFromStore, onStatus: renderSyncBar,
+    confirmUpload: () => confirm("The shared workspace is empty. Upload the boards, ballots and FloWrestling results saved in this browser so everyone can see them?"),
+  });
 })();
