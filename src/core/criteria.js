@@ -7,9 +7,9 @@ import { partShow, resumeParts } from "./resume.js";
 // criteria in the coach's order; values are resume points
 export const CRITERIA = {
   primary: [
-    { key: "sig", margin: 4, label: "Significant wins (over ranked)", val: w => resumeParts(w).sig.pts, show: partShow("sig") },
-    { key: "nat", margin: 3, label: "Prior nationals", val: w => resumeParts(w).nat.pts, show: partShow("nat") },
-    { key: "com", margin: 2, label: "Common-opponent wins", val: w => resumeParts(w).com.pts, show: partShow("com") },
+    { key: "sig", margin: 5, label: "Significant wins (over ranked)", val: w => resumeParts(w).sig.pts, show: partShow("sig") },
+    { key: "nat", margin: 5, label: "Prior nationals", val: w => resumeParts(w).nat.pts, show: partShow("nat") },
+    { key: "com", margin: 5, label: "Common-opponent wins", val: w => resumeParts(w).com.pts, show: partShow("com") },
   ],
   secondary: [
     { key: "wl", label: "Win/loss this season", val: w => resumeParts(w).wl.items.length ? resumeParts(w).wl.pts : null, show: partShow("wl") },

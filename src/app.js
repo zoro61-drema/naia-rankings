@@ -169,7 +169,7 @@ $("tunePanel").addEventListener("change", e => {
   const k = e.target.dataset && e.target.dataset.tune; if (!k) return;
   const v = parseFloat(e.target.value);
   const s = loadStore(); s.settings ||= {};
-  if (k === "threshold") s.settings.threshold = Math.min(20, Math.max(1, isNaN(v) ? 4 : v));
+  if (k === "threshold") s.settings.threshold = Math.min(20, Math.max(1, isNaN(v) ? 5 : v));
   else if (k === "decay") s.settings.decay = Math.min(90, Math.max(0, isNaN(v) ? 25 : v)) / 100;
   else s.settings.weights = { ...(s.settings.weights || {}), [k]: Math.min(3, Math.max(0, isNaN(v) ? DEFAULT_WEIGHTS[k] : v)) };
   saveStore(s); renderAll();

@@ -40,16 +40,23 @@ export function judgePair(x, y) {
   if (noData.length) return { fav: null, missing: noData, text: "" };   // missing results aren't a weak resume
   const px = resumeParts(x), py = resumeParts(y);
   const edges = commonEdges(x, y);
-  const edge = edges.reduce((a, e) => a + (e.fav === x ? 2 : -2), 0) * (ctx.weights.com ?? 1);
+  const edge = edges.reduce((a, e) => a + (e.fav === x ? 5 : -5), 0) * (ctx.weights.com ?? 1);
   const diff = px.total - py.total + edge;
   // a bigger resume needs a bigger gap; and when only one of them has FloWrestling results, ask for more
   const floGap = !!profileOf(x) !== !!profileOf(y) ? 2 : 1;
-  const baseNeed = Math.max(ctx.threshold, 0.15 * Math.max(px.total, py.total)), need = baseNeed * floGap;
+  const baseNeed = ctx.threshold, need = baseNeed * floGap;
   if (Math.abs(diff) >= baseNeed && Math.abs(diff) < need) {
     const [hi, lo] = diff > 0 ? [x, y] : [y, x];
     const withFlo = profileOf(x) ? x : y, without = withFlo === x ? y : x;
     return { fav: null, missing: [], kind: "coverage", hi, lo, withFlo, without,
              text: `${hi.name}'s resume scores higher (${resumeParts(hi).total} vs ${resumeParts(lo).total}), but only ${withFlo.name} has FloWrestling results captured` };
+  }
+  // same points: the one with more wins over ranked and common opponents goes higher
+  if (Math.abs(diff) < 1 && px.wins !== py.wins) {
+    const [win, lose] = px.wins > py.wins ? [x, y] : [y, x];
+    const pw = resumeParts(win), pl = resumeParts(lose);
+    return { fav: win, strong: false, kind: "wins", wTotal: pw.total, lTotal: pl.total, drivers: [], edges: [],
+             text: `${win.name} and ${lose.name} have the same points (${pw.total}), but ${win.name} has more wins over ranked and common opponents (${pw.wins} to ${pl.wins})` };
   }
   if (Math.abs(diff) < need) return { fav: null, missing: [], kind: "close", text: `${x.name} and ${y.name} have similar resumes (${px.total} vs ${py.total} points)`, edges };
   const [win, lose, pw, pl] = diff > 0 ? [x, y, px, py] : [y, x, py, px];
@@ -118,11 +125,15 @@ export function explain(w, i, pos, order, board, P, J) {
   const passedBy = order.slice(0, pos).filter(j => j > i && P[j][i]);
   const beatThem = passed.filter(j => J[i][j].kind === "h2h").map(j => board[j].name);
   const resumeOver = passed.filter(j => J[i][j].kind === "resume");
+  const winsOver = passed.filter(j => J[i][j].kind === "wins");
   if (beatThem.length) S.push(`He moves ahead of ${listJoin(beatThem)} because he beat ${beatThem.length > 1 ? "them" : "him"} head-to-head.`);
   if (resumeOver.length) {
     const j = resumeOver[0], jd = J[i][j];
     S.push(`He moves ahead of ${listJoin(resumeOver.map(k => board[k].name))} on resume: ${jd.wTotal} points to ${board[j].name}'s ${jd.lTotal}${jd.drivers.length ? ", mostly from his " + listJoin(jd.drivers.slice(0, 2)) : ""}.`);
   }
+  if (winsOver.length) S.push(`He moves ahead of ${listJoin(winsOver.map(k => board[k].name))}: same points, but he has more wins over ranked and common opponents (${resumeParts(w).wins} to ${resumeParts(board[winsOver[0]]).wins}).`);
+  const winsBy = passedBy.filter(j => J[i][j].kind === "wins");
+  if (winsBy.length) S.push(`He drops below ${listJoin(winsBy.map(k => board[k].name))}: same points, but ${winsBy.length > 1 ? "they have" : "he has"} more wins over ranked and common opponents.`);
   const beatHim = passedBy.filter(j => J[i][j].kind === "h2h").map(j => board[j].name);
   const resumeBy = passedBy.filter(j => J[i][j].kind === "resume");
   if (beatHim.length) S.push(`He drops below ${listJoin(beatHim)}, who beat him head-to-head.`);
@@ -135,6 +146,7 @@ export function explain(w, i, pos, order, board, P, J) {
     const a = order[pos - 1], A = board[a], jd = J[i][a];
     if (!passedBy.includes(a)) {
       if (P[a][i] === 2) S.push(`He stays behind ${A.name}, who beat him head-to-head.`);
+      else if (P[a][i] === 1 && jd.kind === "wins") S.push(`He stays behind ${A.name}: same points (${jd.wTotal}), but ${A.name} has more wins over ranked and common opponents.`);
       else if (P[a][i] === 1) S.push(`He stays behind ${A.name}, whose resume is stronger (${jd.wTotal} points to ${jd.lTotal}).`);
       else if (!hasEvidence(A)) S.push(`He isn't moved past ${A.name} because ${A.name} has no results loaded yet.`);
       else if (jd && jd.kind === "coverage") S.push(jd.hi === w
@@ -153,9 +165,9 @@ export function evidenceFor(w, i, passed, passedBy, aboveIdx, board, J) {
   const out = [];
   const parts = resumeParts(w);
   for (const k of Object.keys(ctx.weights)) for (const it of parts[k].items)
-    out.push({ pts: (ctx.weights[k] ?? 1) * it.pts, text: `${PART_LABEL[k]}: ${it.text}`, src: it.src });
-  out.sort((a, b) => b.pts - a.pts);
-  const facts = out.slice(0, 8).map(x => `${x.text} (${x.src}), ${x.pts >= 0 ? "+" : ""}${round1(x.pts)} pts`);
+    out.push({ pts: (ctx.weights[k] ?? 1) * it.pts, counted: it.counted !== false, text: `${PART_LABEL[k]}: ${it.text}`, src: it.src });
+  out.sort((a, b) => (b.counted - a.counted) || (b.pts - a.pts));
+  const facts = out.slice(0, 8).map(x => `${x.text} (${x.src}), ${x.counted ? (x.pts >= 0 ? "+" : "") + round1(x.pts) + " pts" : "also counts for the tiebreak, no extra points"}`);
   const rel = [...passed, ...passedBy, ...(aboveIdx != null ? [aboveIdx] : [])];
   for (const j of rel) {
     const jd = J[i][j]; if (!jd) continue;

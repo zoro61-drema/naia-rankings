@@ -8,11 +8,17 @@ import { agoText, matchWeight, natScore, seasonOf, yearWeight } from "./recency.
 import { lastName, ordinal, round1 } from "./util.js";
 
 
-// value of beating a ranked wrestler, by his current rank
-export function rankValue(r) { return !r ? 0 : r <= 5 ? 8 : r <= 10 ? 6 : r <= 15 ? 4 : r <= 20 ? 2.5 : r <= 26 ? 1.5 : 0; }
+// Coach's point system. Each category counts only its best item (it caps out);
+// the other items still count when two wrestlers finish with the same points.
 
-// each additional significant win counts a little less, so a pile of wins can't outweigh everything else
-export const WIN_DECAY = [1, 0.8, 0.65, 0.5, 0.4];
+// head-to-head win over a ranked wrestler, by his current rank
+export function rankValue(r) { return !r ? 0 : r <= 5 ? 20 : r <= 10 ? 15 : r <= 20 ? 10 : r <= 25 ? 5 : 0; }
+
+// win over a common opponent, by the rank of the wrestler that common opponent is tied to
+export function commonValue(r) { return !r ? 0 : r <= 5 ? 20 : r <= 10 ? 15 : r <= 15 ? 10 : r <= 25 ? 5 : 0; }
+
+// winning percentage this season
+export function wlValue(pct) { return pct >= 1 ? 20 : pct >= 0.9 ? 15 : pct >= 0.8 ? 10 : pct >= 0.7 ? 5 : 0; }
 
 
 // who an opponent is and where he's ranked: the board first, then the ballots' published rank, then the rank a comment claims
@@ -60,19 +66,34 @@ export function nationalsList(w) {
   return [...byYear.values()].sort((a, b) => b.year - a.year);
 }
 
-export const NAT_POINTS = { 1: 25, 2: 20, 3: 17, 4: 15, 5: 13, 6: 11, 7: 10, 8: 9 };
+// national champ 20, finalist 18, 3rd 16 ... 8th 11, round of 12 10, qualifier 9
+export const NAT_POINTS = { 1: 20, 2: 18, 3: 16, 4: 15, 5: 14, 6: 13, 7: 12, 8: 11 };
+export const MULTI_AA = 18, MULTI_NQ = 10;
 
 export function natPoints(e) {
-  if (e.tier === "champion") return 25;
-  if (e.tier === "placer") return NAT_POINTS[e.place] || 12;
-  return e.tier === "blood round" ? 5 : e.tier === "qualifier" ? 3 : 0;
+  if (e.tier === "champion") return 20;
+  if (e.tier === "placer") return NAT_POINTS[e.place] || 11;
+  return e.tier === "blood round" ? 10 : e.tier === "qualifier" ? 9 : 0;
 }
 
-// extra value for beating someone with a nationals pedigree
-export function pedigree(oppW) {
-  if (!oppW) return 0;
-  const best = Math.max(0, ...nationalsList(oppW).map(natPoints));
-  return best >= 25 ? 3 : best >= 9 ? 2 : best >= 5 ? 1 : 0;
+const natText = e => `${e.tier === "placer" ? e.label + " place" : e.tier === "champion" ? "National champion" : e.label === "NQ" ? "National qualifier" : "Round of 12"} at ${e.year} nationals${agoText(e.year)}`;
+
+// the best of: each finish on its own, multiple All-American (18), multiple trips (10); older seasons count less
+export function natOptions(w) {
+  const all = nationalsList(w);
+  const opts = all.map(e => ({ pts: natPoints(e) * yearWeight(e.year), text: natText(e), src: e.src, year: e.year }));
+  const aa = all.filter(e => e.tier === "champion" || e.tier === "placer");
+  if (aa.length >= 2) opts.push({ pts: MULTI_AA * yearWeight(aa[0].year), text: `Multiple All-American (${aa.map(e => e.year).join(", ")})`, src: listSrc(aa) });
+  if (all.length >= 2) opts.push({ pts: MULTI_NQ * yearWeight(all[0].year), text: `Multiple national qualifier (${all.map(e => e.year).join(", ")})`, src: listSrc(all) });
+  return opts.sort((a, b) => b.pts - a.pts);
+}
+const listSrc = es => [...new Set(es.map(e => e.src))].join("; ");
+
+// keep the best item as the category's points; the rest are listed but don't add
+function capPart(part) {
+  part.items.sort((a, b) => b.pts - a.pts);
+  part.items.forEach((x, k) => { x.counted = k === 0; });
+  part.pts = part.items.length ? Math.max(0, part.items[0].pts) : 0;
 }
 
 
@@ -81,48 +102,45 @@ export function resumeParts(w) {
   const parts = { sig: { pts: 0, items: [] }, nat: { pts: 0, items: [] }, com: { pts: 0, items: [] }, wl: { pts: 0, items: [] }, trn: { pts: 0, items: [] } };
   const p = typeof profileOf === "function" ? profileOf(w) : null;
 
-  // significant wins: each win over a ranked opponent, by his current rank and pedigree; FloWrestling wins weighted by recency
+  // significant wins: the best win over a ranked opponent, by his current rank; wins from older seasons count less
   const wins = new Map();
   const addWin = (key, item) => { const cur = wins.get(key); if (!cur || item.pts > cur.pts || (item.flo && !cur.flo && item.pts >= cur.pts - 0.5)) wins.set(key, item); };
   for (const o of w.h2hWins) {
     const oi = oppInfo(o.name, o.school, o.rank, w);
-    const v = rankValue(oi.rank) + pedigree(oi.w);
+    const v = rankValue(oi.rank);
     if (v > 0) addWin(lastName(oi.name), { pts: v, text: `Beat ${oi.rank ? "#" + oi.rank + " " : ""}${oi.name}`, src: `rater comment: "${commentClause(w.comment, o.name)}"` });
   }
   if (p) for (const m of p.parsed.matches) {
     if (m.result !== "W" || NON_CONTEST.has(m.winType)) continue;
     const oi = oppInfo(m.opponent, m.oppTeam, null, w);
     if (!oi.rank) continue;
-    const bonus = /^(F|FALL|TF)$/.test(m.winType) ? 1 : m.winType === "MD" ? 0.5 : 0;
-    const v = (rankValue(oi.rank) + pedigree(oi.w) + bonus) * matchWeight(m.date);
+    const v = rankValue(oi.rank) * matchWeight(m.date);
     if (v > 0) addWin(lastName(oi.name), { pts: v, flo: true, text: `Beat #${oi.rank} ${oi.name}, ${m.winType} ${m.score}`, src: `FloWrestling, ${m.event}, ${m.date}` });
   }
-  parts.sig.items = [...wins.values()].sort((a, b) => b.pts - a.pts);
-  parts.sig.items.forEach((x, k) => { x.pts = x.pts * WIN_DECAY[Math.min(k, WIN_DECAY.length - 1)]; });
-  parts.sig.pts = parts.sig.items.reduce((a, x) => a + x.pts, 0);
+  parts.sig.items = [...wins.values()];
+  capPart(parts.sig);
 
-  // prior nationals: best result plus a quarter of the others, older seasons counting less
-  const nats = nationalsList(w).map(e => ({ e, pts: natPoints(e) * yearWeight(e.year) })).sort((a, b) => b.pts - a.pts);
-  parts.nat.items = nats.map(({ e, pts }) => ({ pts, text: `${e.tier === "placer" ? e.label + " place" : e.tier === "champion" ? "National champion" : e.label === "NQ" ? "National qualifier" : "Round of 12"} at ${e.year} nationals${agoText(e.year)}`, src: e.src }));
-  parts.nat.pts = nats.length ? nats[0].pts + 0.25 * nats.slice(1).reduce((a, x) => a + x.pts, 0) : 0;
+  // prior nationals: best finish only
+  parts.nat.items = natOptions(w);
+  capPart(parts.nat);
 
   // common-opponent wins named in rater comments
   for (const o of w.commonWins) {
     const oi = oppInfo(o.name, o.school, o.rank, w);
-    const v = 0.5 * rankValue(oi.rank);
+    const v = commonValue(oi.rank);
     if (v > 0) parts.com.items.push({ pts: v, text: `Common-opponent edge over ${oi.rank ? "#" + oi.rank + " " : ""}${oi.name}`, src: `rater comment: "${commentClause(w.comment, o.name)}"` });
   }
-  parts.com.pts = parts.com.items.reduce((a, x) => a + x.pts, 0);
+  capPart(parts.com);
 
-  // win/loss this season: +5 for unbeaten down to -5 for winless, once he has 4 or more matches
+  // win/loss this season: 100% 20, 90% 15, 80% 10, 70% 5, once he has 4 or more matches
   const r = seasonRecord(w);
   if (r && r.w + r.l >= 4) {
     const pct = r.w / (r.w + r.l);
-    parts.wl.pts = (pct - 0.5) * 10;
+    parts.wl.pts = wlValue(pct);
     parts.wl.items.push({ pts: parts.wl.pts, text: `${r.w}-${r.l} this season (${Math.round(pct * 100)}%)`, src: r.src === "comment" ? "rater comment" : "FloWrestling" });
   }
 
-  // tournament finishes this season: title 4, final 3, other placings 1.5
+  // tournament finishes this season (Coach's strength-of-schedule points are still to come): title 4, final 3, other placings 1.5
   for (const f of seasonFinishes(w)) {
     const v = f.pts === 3 ? 4 : f.pts === 2 ? 3 : 1.5;
     parts.trn.items.push({ pts: v, text: f.label, src: f.flo ? "FloWrestling" : "rater comment" });
@@ -132,6 +150,7 @@ export function resumeParts(w) {
   let total = 0;
   for (const k of Object.keys(parts)) { parts[k].pts = round1(parts[k].pts); total += (ctx.weights[k] ?? 1) * parts[k].pts; }
   parts.total = round1(total);
+  parts.wins = parts.sig.items.length + parts.com.items.length;   // breaks a tie on points
   parts.hasData = Object.keys(ctx.weights).some(k => parts[k].items.length) || !!p;
   ctx.cache.set(w, parts);
   return parts;

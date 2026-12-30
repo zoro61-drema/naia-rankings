@@ -20,7 +20,7 @@ export function renderAll() {
   ctx.profiles = st.profiles;
   ctx.settings.decay = st.settings && typeof st.settings.decay === "number" ? st.settings.decay : 0.25;
   ctx.weights = { ...DEFAULT_WEIGHTS, ...((st.settings && st.settings.weights) || {}) };
-  ctx.threshold = st.settings && typeof st.settings.threshold === "number" ? st.settings.threshold : 4;
+  ctx.threshold = st.settings && typeof st.settings.threshold === "number" ? st.settings.threshold : 5;
   { const bl = (st.ballotHistory || []).length ? ballotsStore() : null; ctx.ballot = (bl && bl.weights[state.weight]) || []; }
   resetResumeCache();
   document.querySelectorAll("[data-tune]").forEach(inp => {

@@ -11,7 +11,7 @@ export function reset(today = "2026-12-21") {
   ctx.profiles = {};
   ctx.settings = { decay: 0.25 };
   ctx.weights = { ...DEFAULT_WEIGHTS };
-  ctx.threshold = 4;
+  ctx.threshold = 5;
   ctx.board = []; ctx.ballot = [];
   resetResumeCache();
 }
